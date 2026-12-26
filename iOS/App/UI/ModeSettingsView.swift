@@ -2,7 +2,7 @@ import SwiftUI
 import Type4MeTransferCore
 
 /// Observable front for `ModeLibrary`, so the app's screens redraw when a
-/// mode is renamed, added or moved on or off the keyboard.
+/// mode is renamed, added or deleted.
 @MainActor
 final class ModeStore: ObservableObject {
     static let shared = ModeStore()
@@ -13,8 +13,6 @@ final class ModeStore: ObservableObject {
         ModeLibrary.addIntelliSenseIfNeeded()
         modes = ModeLibrary.all
     }
-
-    var keyboardCount: Int { modes.filter(\.onKeyboard).count }
 
     func update(_ mode: ModeDefinition) {
         guard let index = modes.firstIndex(where: { $0.id == mode.id }) else {
@@ -36,19 +34,9 @@ final class ModeStore: ObservableObject {
         persist()
     }
 
-    /// Returns false when this is the last mode left on the keyboard.
-    @discardableResult
-    func setOnKeyboard(_ on: Bool, id: String) -> Bool {
-        guard let index = modes.firstIndex(where: { $0.id == id }), modes[index].onKeyboard != on else { return true }
-        if !on, keyboardCount <= 1 { return false }
-        modes[index].onKeyboard = on
-        persist()
-        return true
-    }
-
     /// Merges modes synced from the Mac. Built-in kinds update the matching
     /// built-in mode's name (and prompt, when the Mac sent one); custom modes
-    /// are updated by ID or added, going on the keyboard.
+    /// are updated by ID or added, to choose under Dictation Cleanup.
     func applySync(_ synced: [Type4MeTransferPayload.Mode]) {
         for item in synced {
             let kind = ModeDefinition.Kind(rawValue: item.kind) ?? .custom
@@ -93,47 +81,45 @@ final class ModeStore: ObservableObject {
     }
 }
 
-/// Settings › Modes: every mode in one list. The keyboard toggle on each row
-/// picks the modes the keyboard's dial shows; drag to reorder.
+/// Settings › Dictation › Manage Custom Cleanups: the user's own, made on the
+/// Mac, here, or by editing a built-in one in an earlier version.
 struct ModeSettingsView: View {
     @ObservedObject private var store = ModeStore.shared
-    @State private var notice: String?
     @State private var creating = false
 
     var body: some View {
         List {
             Section {
-                ForEach(store.modes) { mode in
+                ForEach(store.modes.filter(\.isOwnCleanup)) { mode in
                     NavigationLink {
                         ModeEditorView(mode: mode, isNew: false)
                     } label: {
-                        row(mode)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(mode.displayName).foregroundStyle(T4.ink).lineLimit(1)
+                            Text(DictationMode(mode).summary)
+                                .font(.system(size: 13))
+                                .foregroundStyle(T4.secondary)
+                                .lineLimit(1)
+                        }
                     }
                 }
-                .onMove { store.move(from: $0, to: $1) }
-            } header: {
-                Text(L("键盘上显示 \(store.keyboardCount) 个", "On Keyboard: \(store.keyboardCount)"))
             } footer: {
-                Text(notice ?? L(
-                    "点键盘图标选择放到输入法上的模式。按住拖动可以调整顺序，键盘按这个顺序排列。",
-                    "Tap the keyboard icon to choose which modes appear on the keyboard. Touch and hold to drag them into the order the keyboard uses."
-                ))
-                .foregroundStyle(notice == nil ? T4.secondary : T4.recording)
+                Text(L("在「听写整理」里选用哪一个。", "Pick the one to use under Dictation Cleanup."))
+                    .foregroundStyle(T4.secondary)
             }
 
             Section {
                 Button {
                     creating = true
                 } label: {
-                    Label(L("新建模式", "New Mode"), systemImage: "plus")
+                    Label(L("新建自定义整理", "New Custom Cleanup"), systemImage: "plus")
                 }
             }
         }
         .scrollContentBackground(.hidden)
-        .background(DottedCanvas())
-        .navigationTitle(L("模式", "Modes"))
+        .background(DottedCanvas(base: T4.formBackground))
+        .navigationTitle(L("自定义整理", "Custom Cleanups"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { EditButton() }
         .sheet(isPresented: $creating) {
             NavigationStack {
                 ModeEditorView(mode: ModeDefinition(
@@ -145,58 +131,6 @@ struct ModeSettingsView: View {
                     onKeyboard: true
                 ), isNew: true)
             }
-        }
-    }
-
-    private func row(_ mode: ModeDefinition) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: DictationMode(mode).symbol)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(T4.ink)
-                .frame(width: 32, height: 32)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(mode.displayName)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(T4.ink)
-                        .lineLimit(1)
-                    T4Badge(text: mode.isBuiltIn ? L("内置", "Built-in") : L("自定义", "Custom"))
-                }
-                Text(DictationMode(mode).summary)
-                    .font(.system(size: 12))
-                    .foregroundStyle(T4.tertiary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            Button {
-                toggleKeyboard(mode)
-            } label: {
-                Image(systemName: mode.onKeyboard ? "keyboard.fill" : "keyboard")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(mode.onKeyboard ? T4.background : T4.ink.opacity(0.45))
-                    .frame(width: 38, height: 32)
-                    .glassEffect(mode.onKeyboard ? .regular.tint(T4.ink).interactive() : .regular.interactive(), in: Capsule())
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L("在键盘上显示", "Show on Keyboard"))
-            .accessibilityValue(mode.onKeyboard ? L("已显示", "On") : L("未显示", "Off"))
-        }
-        .padding(.vertical, 2)
-    }
-
-    private func toggleKeyboard(_ mode: ModeDefinition) {
-        let turningOn = !mode.onKeyboard
-        let ok = withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-            store.setOnKeyboard(turningOn, id: mode.id)
-        }
-        if ok {
-            notice = nil
-            UISelectionFeedbackGenerator().selectionChanged()
-        } else {
-            notice = L("键盘上至少要留一个模式。", "Keep at least one mode on the keyboard.")
-            UINotificationFeedbackGenerator().notificationOccurred(.warning)
         }
     }
 }
@@ -282,19 +216,10 @@ struct ModeEditorView: View {
                     Button(L("恢复默认名称", "Restore Default Name")) { draft.name = nil }
                 }
             } header: {
-                Text(L("名称", "Name"))
+                Text(L("名称", "Name")).foregroundStyle(T4.secondary)
             } footer: {
-                Text(L("键盘顶部空间有限，2 到 6 个字最合适。", "Space on the keyboard is tight. Short names work best."))
-            }
-
-            Section {
-                Toggle(L("在键盘上显示", "Show on Keyboard"), isOn: $draft.onKeyboard)
-                .tint(T4.success)
-                .disabled(draft.onKeyboard && keyboardSlotsTaken == 0)
-            } footer: {
-                if draft.onKeyboard && keyboardSlotsTaken == 0 {
-                    Text(L("键盘上至少要留一个模式。", "Keep at least one mode on the keyboard."))
-                }
+                Text(L("2 到 6 个字最合适。", "Short names work best."))
+                    .foregroundStyle(T4.secondary)
             }
 
             if draft.kind == .translation {
@@ -306,33 +231,36 @@ struct ModeEditorView: View {
                         ForEach(TranslationLanguage.allCases) { Text($0.displayName).tag($0) }
                     }
                 } header: {
-                    Text(L("翻译参数", "Translation"))
+                    Text(L("翻译参数", "Translation")).foregroundStyle(T4.secondary)
                 } footer: {
                     Text(L(
                         "自动识别口述语言，翻译为目标语言。和 Mac 版一样不用写 Prompt；结果不是目标语言时会自动重试一次。需要先配置处理模型。",
                         "Detects the spoken language and translates it into the target. Like the Mac, there's no prompt to write; a reply in the wrong language is retried once. Needs a text model."
                     ))
+                    .foregroundStyle(T4.secondary)
                 }
             } else if draft.kind == .intelliSense {
                 Section {
                     Text(DictationMode(draft).summary)
                         .foregroundStyle(T4.secondary)
                 } header: {
-                    Text(L("作用", "What It Does"))
+                    Text(L("作用", "What It Does")).foregroundStyle(T4.secondary)
                 } footer: {
                     Text(L(
                         "和 Mac 版用同一套规则：按输入框类型调整语气（聊天、邮件、搜索框等），参考光标前后的文字校正专有词，处理改口，明确列举时整理成列表，结果不可靠时退回原文。iPhone 键盘看不到当前是哪个 App，所以场景从输入框类型推断。没有可编辑的 Prompt，需要先配置处理模型。",
                         "Same rules as the Mac: the tone follows the kind of field (chat, email, search and so on), text around the cursor helps spell names right, self-corrections are cleaned up, clear lists become lists, and an unreliable result falls back to your words. The iPhone keyboard can't tell which app it's in, so the scene comes from the field. There's no prompt to edit, and it needs a text model."
                     ))
+                    .foregroundStyle(T4.secondary)
                 }
             } else if draft.kind == .quick {
                 Section {
                     Text(DictationMode(draft).summary)
                         .foregroundStyle(T4.secondary)
                 } header: {
-                    Text(L("作用", "What It Does"))
+                    Text(L("作用", "What It Does")).foregroundStyle(T4.secondary)
                 } footer: {
                     Text(L("快速模式直接输出识别结果，不经过处理模型，所以没有 Prompt。", "Quick mode outputs the transcript directly without a text model, so it has no prompt."))
+                        .foregroundStyle(T4.secondary)
                 }
             } else {
                 Section {
@@ -345,9 +273,9 @@ struct ModeEditorView: View {
                         Button(L("恢复默认 Prompt", "Restore Default Prompt")) { promptText = defaultPrompt }
                     }
                 } header: {
-                    Text("Prompt")
+                    Text("Prompt").foregroundStyle(T4.secondary)
                 } footer: {
-                    Text(promptFooter)
+                    Text(promptFooter).foregroundStyle(T4.secondary)
                 }
             }
 
@@ -369,23 +297,23 @@ struct ModeEditorView: View {
                     }
                 }
             } header: {
-                Text(L("标点与格式", "Punctuation & Format"))
+                Text(L("标点与格式", "Punctuation & Format")).foregroundStyle(T4.secondary)
             } footer: {
                 if draft.kind != .quick {
                     Text(L("识别结果少于设定字数时不经过处理模型，直接输出。", "Below the set length, the transcript goes out as is, without the text model."))
+                        .foregroundStyle(T4.secondary)
                 }
             }
 
             if !isNew && !draft.isBuiltIn {
                 Section {
                     Button(L("删除模式", "Delete Mode"), role: .destructive) { confirmDelete = true }
-                        .disabled(draft.onKeyboard && keyboardSlotsTaken == 0)
                 }
             }
         }
         .scrollContentBackground(.hidden)
-        .background(DottedCanvas())
-        .navigationTitle(isNew ? L("新建模式", "New Mode") : draft.displayName)
+        .background(DottedCanvas(base: T4.formBackground))
+        .navigationTitle(isNew ? L("新建自定义整理", "New Custom Cleanup") : draft.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if isNew {
@@ -428,10 +356,5 @@ struct ModeEditorView: View {
         default:
             return placeholder
         }
-    }
-
-    /// Modes other than this one on the keyboard.
-    private var keyboardSlotsTaken: Int {
-        store.modes.filter { $0.onKeyboard && $0.id != draft.id }.count
     }
 }

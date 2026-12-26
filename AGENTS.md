@@ -350,6 +350,8 @@ Serverless sync through Type4Me's own iCloud Drive folder (container `iCloud.com
 
 ### UI Patterns
 - Settings, setup, and permission buttons use `.buttonStyle(.tf(.primary | .secondary | .ghost | .destructive, size: .small | .regular | .large))` from `TFButtonStyles.swift`; primary is ink (`settingsNavActive`) and marks each surface's main action (e.g. Test Connection, Add Mode, Check for Updates); keep exactly one visible at a time by demoting the other when a Save/Download action appears. Do not hand-roll padding, fills, corner radii, or disabled opacity on a `.plain` button; the style handles hover, press, and `.disabled`. Icon-only actions use `.tfIcon(...)`, sheet dismissal uses `TFCloseButton`. List rows, segmented pickers, chips, and the floating bar keep their dedicated styles.
+- Switches use `.toggleStyle(.tfSwitch)`: on is `settingsSwitchOn` green, off is the system's grey track. Never tint a switch or slider with ink, which is near-white in dark mode like the thumb. The selected segment of a segmented picker is `settingsSegmentActive`. iOS sets `T4SwitchStyle` once in `RootView`; Android sets `Widget.Type4Me.Switch` in the theme.
+- Text reaches 4.5:1 and controls 3:1 in light and dark. Do not dim text with `.opacity` or use raw `.green`/`.orange`/`.red` for it; use the secondary, tertiary, or accent tokens. `SettingsThemeTests`, iOS `PaletteTests`, and Android `ColorContrastTest` check the tokens.
 - Dangerous actions (delete) should require two-step confirmation (show button → confirm)
 - Undownloaded items shouldn't show selection UI (radio buttons) — show download button instead
 - Test/action buttons should be spatially separated from destructive actions

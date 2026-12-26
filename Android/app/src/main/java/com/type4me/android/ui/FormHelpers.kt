@@ -13,7 +13,7 @@ fun showFormResult(result: TextView, message: String, error: Boolean) {
     result.setTextColor(
         ContextCompat.getColor(
             result.context,
-            if (error) R.color.brand_red else R.color.success,
+            if (error) R.color.danger else R.color.success,
         ),
     )
 }

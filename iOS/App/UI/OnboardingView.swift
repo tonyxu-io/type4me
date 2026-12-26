@@ -109,8 +109,8 @@ struct OnboardingView: View {
                     doneText: L("已允许", "Allowed")
                 ) {
                     Text(L(
-                        "只在你按住键盘上的麦克风时录音，松手就停。打开过一次 Type4Me 之后，它会留在后台待命，不用每次跳回来。",
-                        "Records only while you hold the mic on the keyboard, and stops when you let go. Once Type4Me has been opened, it waits in the background, so you don't need to come back each time."
+                        "按下键盘上的麦克风才录音，点完成就停。打开过一次 Type4Me 之后，它会留在后台待命，不用每次跳回来。",
+                        "Records only once you press the mic on the keyboard, and stops when you tap Done. Once Type4Me has been opened, it waits in the background, so you don't need to come back each time."
                     ))
                     .font(.system(size: 13))
                     .foregroundStyle(T4.tertiary)
@@ -200,7 +200,7 @@ struct OnboardingView: View {
             header(
                 L("试一试", "Try It"),
                 model.hasConfig
-                    ? L("点下面的输入框，按 🌐 切到 Type4Me，按住麦克风说一句，松手就出字。", "Tap the field below, press 🌐 to switch to Type4Me, then hold the mic and say something. Let go to insert it.")
+                    ? L("点下面的输入框，按 🌐 切到 Type4Me，轻点麦克风说一句，点完成就出字。长按麦克风可以说命令，先预览再插入。打完字还能点顶栏的「翻译」「改写」，这些和命令要先在「设置 › AI 辅助」里打开。", "Tap the field below, press 🌐 to switch to Type4Me, then tap the mic, say something and tap Done. Hold the mic to speak a command and preview the result first. After typing, Translate and Rewrite are in the top bar; turn on these and commands under Settings › AI Assist.")
                     : L("还没导入配置，现在说话识别不了。可以随时在首页的「从 Mac 同步」里导入。", "Nothing is imported yet, so speech can't be recognized. You can import anytime from Sync from Mac on the Home tab.")
             )
 
@@ -257,7 +257,7 @@ struct OnboardingView: View {
     /// The try-it field only works with a live session; normally it starts
     /// once onboarding is finished.
     private func startSessionForTrial() {
-        guard model.hasConfig, micStatus == .granted, !model.session.isActive else { return }
+        guard model.hasConfig, micStatus == .granted, !model.session.isActive, !KeyboardSetupMirror.isInPlace else { return }
         model.startSession(trigger: L("引导试用", "onboarding try-it"))
     }
 

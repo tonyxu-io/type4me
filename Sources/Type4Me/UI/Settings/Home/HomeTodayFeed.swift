@@ -181,7 +181,7 @@ struct HomeTodayFeed: View {
                 .frame(height: 24)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(selected ? TF.settingsCard : Color.clear)
+                        .fill(selected ? TF.settingsSegmentActive : Color.clear)
                         .shadow(color: .black.opacity(selected ? 0.06 : 0), radius: 1, y: 1)
                 )
                 .contentShape(Rectangle())

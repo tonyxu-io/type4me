@@ -13,7 +13,7 @@ private func fieldLabel(_ title: String, _ hint: String? = nil) -> some View {
         if let hint {
             Text(hint)
                 .font(.system(size: 10))
-                .foregroundStyle(TF.settingsTextTertiary.opacity(0.7))
+                .foregroundStyle(TF.settingsTextTertiary)
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
@@ -362,7 +362,7 @@ struct ModesSettingsTab: View, SettingsCardHelpers {
                 }
             }
         }
-        .foregroundStyle(TF.settingsTextTertiary.opacity(0.55))
+        .foregroundStyle(TF.settingsTextTertiary)
         .frame(width: 12)
     }
 
@@ -1334,7 +1334,7 @@ struct HotkeyRecordingSheet: View {
                     if showsReleaseAllKeys {
                         Toggle(Self.releaseAllKeysLabel, isOn: $releaseAllKeys)
                             .font(.system(size: 12))
-                            .toggleStyle(.switch)
+                            .toggleStyle(.tfSwitch)
                     }
 
                     if !isDoubleTapAvailable {
@@ -1357,7 +1357,7 @@ struct HotkeyRecordingSheet: View {
                     "⚠️ Go to System Settings → Keyboard and set \"Press 🌐 key to\" to \"Do Nothing\" to avoid conflicts"
                 ))
                 .font(.system(size: 11))
-                .foregroundStyle(.orange)
+                .foregroundStyle(TF.settingsAccentAmber)
                 .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -1369,7 +1369,7 @@ struct HotkeyRecordingSheet: View {
                         "⚠️ When volume/mute key is bound, pressing it will not change system volume"
                     ))
                     .font(.system(size: 11))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(TF.settingsAccentAmber)
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }

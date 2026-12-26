@@ -78,7 +78,8 @@ enum SonioxProtocol {
             "enable_endpoint_detection": true,
             "endpoint_sensitivity": config.endpointSensitivity,
             "max_endpoint_delay_ms": maxEndpointDelayMs,
-            "language_hints": ["zh", "en"],
+            // English words are common in Chinese speech, so Chinese keeps both.
+            "language_hints": options.language == "en" ? ["en"] : ["zh", "en"],
             "language_hints_strict": true,
         ]
         let terms = sanitizedTerms(from: options.hotwords)

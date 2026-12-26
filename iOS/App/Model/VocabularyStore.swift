@@ -5,8 +5,8 @@ import Type4MeTransferCore
 ///
 /// Hotwords go to the speech service as recognition hints; snippets rewrite
 /// the transcript before any mode processes it, the same order as the Mac.
-/// Both live in the app only: the keyboard never sees the transcript before
-/// the app has finished with it.
+/// This is the one place to change them; while the keyboard dictates by
+/// itself it works from a copy (`KeyboardSetupMirror`).
 @MainActor
 final class VocabularyStore: ObservableObject {
     typealias Snippet = Type4MeTransferPayload.Snippet
@@ -55,6 +55,15 @@ final class VocabularyStore: ObservableObject {
         hotwords.insert(word, at: 0)
         persist()
         return true
+    }
+
+    /// Puts the new words of a paste on top as one block, in the order
+    /// pasted. Says when they couldn't be saved, and then changes nothing.
+    func add(_ paste: HotwordPaste) throws {
+        guard !paste.new.isEmpty else { return }
+        try write(Saved(hotwords: paste.new + hotwords, snippets: snippets))
+        hotwords = paste.new + hotwords
+        KeyboardSetupMirror.refresh()
     }
 
     func deleteHotwords(at offsets: IndexSet) {
@@ -138,6 +147,14 @@ final class VocabularyStore: ObservableObject {
         persist()
     }
 
+    /// Adds words that aren't in the list yet, or says that they couldn't be
+    /// saved.
+    func append(_ words: [String]) throws {
+        try write(Saved(hotwords: hotwords + words, snippets: snippets))
+        hotwords += words
+        KeyboardSetupMirror.refresh()
+    }
+
     func clear() {
         hotwords = []
         snippets = []
@@ -151,7 +168,11 @@ final class VocabularyStore: ObservableObject {
     }
 
     private func persist() {
-        guard let data = try? JSONEncoder().encode(Saved(hotwords: hotwords, snippets: snippets)) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        try? write(Saved(hotwords: hotwords, snippets: snippets))
+        KeyboardSetupMirror.refresh()
+    }
+
+    private func write(_ saved: Saved) throws {
+        try JSONEncoder().encode(saved).write(to: fileURL, options: .atomic)
     }
 }

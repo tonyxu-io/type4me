@@ -1,31 +1,46 @@
 # Type4Me for iPhone Privacy Policy / 隐私政策
 
-Last updated: October 27, 2026 · 更新日期：2026 年 10 月 27 日
+Last updated: December 26, 2026 · 更新日期：2026 年 12 月 26 日
 
 [English](#english) · [中文](#中文)
 
 ## English
 
-Type4Me for iPhone is a voice keyboard. You hold the mic on the keyboard, Type4Me records your speech, sends it to a speech recognition service you choose, and inserts the text. The developer runs no servers for this app and receives none of your data.
+Type4Me for iPhone is a voice keyboard. You press the mic on the keyboard, Type4Me records your speech, sends it to a speech recognition service you choose, and inserts the text. The developer runs no servers for this app and receives none of your data.
 
 ### What leaves your iPhone
 
 Type4Me sends data only to the third-party services you set up yourself, with your own account and API key, and only after you agree in the app:
 
-- **Speech recognition service** (for example Volcano Engine, Soniox, Deepgram or OpenAI). It receives the audio recorded while you hold to talk, and your hotwords if you use them.
-- **Text model service** (for example DeepSeek, OpenAI, Anthropic Claude or Google Gemini), only when you use a mode that processes text, such as Intelli Sense, Voice Polish or Translate. It receives the recognized text. When you select text on the keyboard and say what it should be, it receives the selected text and what you said. In Intelli Sense and when correcting a selection it also receives up to 300 characters before the cursor and 100 after it in the field you are typing into, so names and tone match what is already there; this is never read from password, one-time-code or card fields, is skipped when it looks like a credential, and can be turned off in Settings › Field Context.
+- **Speech recognition service** (for example Volcano Engine, Soniox, Deepgram or OpenAI). It receives the audio recorded from when you press the mic until you tap Done, for dictation and for spoken commands, and your hotwords if you use them.
+- **Text model service** (for example DeepSeek, OpenAI, Anthropic Claude or Google Gemini), unless Dictation Cleanup is set to As Spoken. It receives the recognized text. When you select text on the keyboard and say what it should be, it receives the selected text and what you said. With Smart Cleanup and when correcting a selection it also receives up to 300 characters before the cursor and 100 after it in the field you are typing into, so names and tone match what is already there; this is never read from password, one-time-code or card fields, is skipped when it looks like a credential, and can be turned off with Read Field Context in Settings › Privacy & Data.
+  If you turn on Smart Ranking (off by default, with its own request for permission), it also receives what you type in Chinese with the Type4Me keyboard, as you type and each time you pause: the pinyin, characters you have already picked for the word or sentence you are typing, up to 10 candidate words, and the text before the cursor (up to 40 characters, picked ones included). It returns a corrected sentence, offered as one more candidate, and the order of the candidates. As you type English, it receives the word you are typing and the text before the cursor (up to 40 characters), and returns a corrected spelling, offered the same way; this leaves out fields an app marks as names, addresses and the like, and fields where the app turns autocorrection off. Nothing is sent from password, one-time-code or card fields, or when the text before the cursor looks like a credential. With Read Field Context off, the text before the cursor is left out, but the pinyin, the English word, the candidates and the characters already picked are still sent.
+  To fit how you write, a short extract of what the keyboard has learned (described below) goes along with these questions: up to 5 sentences you recently typed with it, in whatever app, 120 characters in all, if Use Recent Typing is on (the default once Smart Ranking is on); up to 8 phrases you often use, if Suggested Phrases is on, and up to 8 picks (the pinyin and the word you chose), if Learn My Picks is on. It is left out in the same fields, in fields an app marks as names, addresses and the like, and with Field Context off.
+  If you also turn on Suggested Phrases (off by default), the text model receives up to 40 characters before the cursor when the keyboard opens and after each thing you enter in Chinese, to suggest what comes next. The same fields are left out, as are fields an app marks as names, addresses and the like. With Read Field Context or Smart Ranking off, nothing is sent for suggestions.
+  If you turn on AI Assist (off by default, with its own request for permission, apart from Smart Ranking; if you had agreed to Smart Ranking before the two were separated, that agreement goes on covering what it named), you can have text rewritten or translated. Showing the buttons sends nothing. Only when you tap Politer, Shorter or Translate does the text model receive the text you selected or, with none selected, the text before the cursor, up to 1,000 characters. The result is shown to you first and replaces your text only when you tap Replace. The same fields are left out, as is text that looks like a credential. With Read Field Context off, only text you select is sent. Neither the text nor the result is kept.
+  With AI Assist on, you can also have replies drafted to a message you copied. Only when you tap Reply does the keyboard read the clipboard for this, and the text model receives the copied message (up to 2,000 characters), including what the other person wrote in it, up to 300 characters before the cursor and, if Smart Ranking is also on, the recent sentences and phrases described above. Copied text that looks like a credential or that a password manager marked as private isn't sent, and nothing is read or sent in the fields listed above or in fields an app marks as names, addresses and the like. With Read Field Context off, only the copied message is sent. A draft goes into the field only when you tap it, and Type4Me never sends it for you. If you copied a screenshot of a chat instead, the keyboard first reads its text on your iPhone and sends nothing if there is none or if it looks like a credential. Otherwise the text model receives the whole screenshot in a smaller size, including the chat's title, names, profile pictures and every message in it. If the model can't view images, it is sent the text read in the screenshot as well (up to the last 2,000 characters). The message, the screenshot and the drafts are not saved.
+  With AI Assist on, you can also hold the mic, or tap Speak a Command, and speak a command. The text model then receives the command as recognized, the text you selected (up to 2,000 characters) and the text before the cursor (up to 1,000 characters). Only when the command is about replying or about something you copied does the keyboard read the clipboard, and the copied text (up to 2,000 characters), including what another person wrote in it, is sent too. Text that looks like a credential isn't sent, nor is copied text that a password manager marked as private, and commands are off in the fields listed above and in fields an app marks as names, addresses and the like. With Read Field Context off, the text before the cursor is left out. You see the result first; it goes into the field only when you tap it, and Type4Me never sends it for you. Commands and their results are not saved, in the dictation history either.
 
-These services handle the data under their own privacy policies and your agreement with them. You can withdraw your permission anytime in Settings › Privacy, which stops dictation until you agree again.
+These services handle the data under their own privacy policies and your agreement with them. You can withdraw your permission anytime in Settings › Privacy & Data, which stops dictation until you agree again and turns Smart Ranking and AI Assist off.
 
 ### What stays on your iPhone
 
 - Your dictation history, hotwords, snippets and modes are stored only on this iPhone.
-- API keys are stored in the iOS Keychain.
-- A diagnostics log of session events (not your dictated text) is kept on this iPhone. It is shared only if you copy it yourself.
+- API keys are stored in the iOS Keychain. If you turn on Record in Keyboard, the keyboard gets its own copy there, deleted when you turn it off or withdraw your permission. Smart Ranking does the same with the text model's key.
+- If you turn on Suggested Phrases, the keyboard remembers the Chinese words and short sentences (up to 20 characters) you type with it: how often, when last, whether it was all you said and in what kind of place (start or middle of a sentence, whether the text looks technical, the type of return key and, mid-sentence, the one or two characters before). This record is kept on this iPhone and left out of backups. With Smart Ranking on, your most used phrases go to your text model as described above; the counts, times and places are never sent to it. Nothing is recorded in password, one-time-code, card or digit-only fields, in fields an app marks as names, addresses and the like, or when the text before the cursor looks like a credential.
+- With On-Device Ranking on (the default), a small language model inside the keyboard compares the candidates for what you type with up to 32 characters before the cursor, to put the one that fits first. If the model can't be used, it goes by your picks and phrases described below. This happens entirely on this iPhone; nothing about it is stored or sent. With Read Field Context off, and in password, one-time-code and card fields, it leaves out the text before the cursor. With Smart Ranking also on, short words it can decide are no longer sent to your text model.
+- With Learn My Picks on (the default), the keyboard remembers which candidate you picked for which pinyin, including any English in it, how often and when last, so that it comes first the next time. This record is kept on this iPhone and left out of backups. With Smart Ranking on, up to 8 picks at a time go to your text model as described above, which may then put another candidate first. Nothing is recorded in the fields listed above.
+- The keyboard keeps one average of how far from the middle of the keys your fingers land, to tell which key you meant. It holds no letters and no single touches, stays on this iPhone and in its backups, is never sent, and goes when you delete the app.
+- With Learn My Corrections on (the default), the keyboard remembers which word you put in place of one you had just typed: the letters typed, the right word, how often and when last, so that it is offered the next time. When you change a few words of a suggested sentence, it also remembers the suggestion and your version (up to 20 characters each). It holds up to 500 and is kept on this iPhone and left out of backups. The record itself is never sent. With Smart Ranking on, a word offered because of it goes to your text model like any other candidate, and the word you picked instead may also be recorded as a pick. Nothing is recorded in the fields listed above, with Field Context off, or for words that look like a credential. You can see and delete each one in Settings › Typing › Advanced › Learn My Corrections.
+- Quick phrases, and the address you enter for them, are kept on this iPhone and in its backups until you delete them. The date and time are filled in on this iPhone, and the address is the one you typed; your location is never used. Inserting a phrase sends nothing. Once in a text field, it is treated like any other text there.
+- With Smart Ranking on, the keyboard also keeps the sentences you type with it, in any app, so that the text model can take what you are busy with into account as described above. With Suggested Phrases on, the keyboard also offers them to you again, which sends nothing. It keeps up to 200, drops those older than 30 days when it next adds one, and never uses them after that. Sentences with long numbers, email addresses or links, or that look like credentials, are not kept, and nothing is recorded in the fields listed above or with Field Context off. Text typed with other keyboards, received messages and dictation are not part of it. The record is kept on this iPhone and left out of backups. Turning off Use Recent Typing deletes it.
+- Touching and holding a word above the keys lets you undo what was just learned, delete every record of that word, or block it. Blocked words, and when you blocked them, are kept on this iPhone, up to 500, left out of backups and never sent. You can see and remove them in Settings › Typing › Advanced › Blocked Words.
+- Settings › Privacy & Data › Export & Import can save your hotwords, quick phrases, fuzzy pinyin pairs, picks, corrections, phrases, recent sentences and blocked words, with their counts, times and places, as one file. This is the only way the counts, times and places leave this iPhone, and it happens only when you export and choose where the file goes. You pick which kinds to include. API keys, dictation history and the address for your quick phrases are never in it, and anything that looks like a credential, long number, email address or link is left out, though a check like this can miss things. The file isn't encrypted, so whoever has it can read it. Importing a file adds to the records described above, which follow the same rules; the file is read on this iPhone and sent nowhere.
+- A diagnostics log of session events (not your dictated text) is kept on this iPhone. It is shared only if you copy it yourself. Settings also shows how Smart Ranking and Suggested Phrases last went: the time and the kind of result, never what you typed.
 
 ### What Type4Me does not do
 
-- It does not log what you type with other keyboards or record anything when you are not holding the mic.
+- It does not log what you type with other keyboards, or record sound unless you started a recording with the mic.
 - It does not use analytics, advertising or tracking, and it does not sell or share data with data brokers.
 - It has no accounts.
 
@@ -35,13 +50,13 @@ To tell you when a newer version is out, Type4Me reads a small public file (`upd
 
 ### Permissions
 
-- **Microphone**: to record your speech while you hold to talk.
+- **Microphone**: to record your speech from when you press the mic until you tap Done or cancel.
 - **Camera**: only to scan the QR code shown by Type4Me on your Mac to import your setup.
-- **Keyboard Full Access**: lets the keyboard talk to the Type4Me app, which does the recording. iOS requires it for this.
+- **Keyboard Full Access**: lets the keyboard talk to the Type4Me app, which does the recording. With Record in Keyboard on, the keyboard itself records and sends to the same services. With Smart Ranking on, the keyboard sends what you type to your text model and keeps your recent sentences. With AI Assist on, it sends text you ask it to rewrite, messages you ask it to answer and commands you speak. With Suggested Phrases on, it stores the phrases you use, and with Learn My Picks on, the candidates you pick, and with Learn My Corrections on, the words you correct. iOS requires it for all of these.
 
 ### Deleting your data
 
-Settings › Clear History deletes your history. Settings › Delete Speech, Text Setup & Modes removes your keys and modes. Deleting the app removes everything it stored.
+Settings › Privacy & Data › Clear History deletes your history. Settings › Privacy & Data › Clear Typing History deletes the phrases, picks, corrections and recent sentences the keyboard has kept. Blocked words stay until you remove them in Settings › Typing › Advanced › Blocked Words. Settings › Privacy & Data › Delete Speech, Text Setup & Modes removes your keys and modes. Quick phrases and your address are deleted in Settings › Quick Phrases. Deleting the app removes everything it stored. Preference files you exported are not affected; delete them where you saved them.
 
 ### Children
 
@@ -53,26 +68,41 @@ We will post changes on this page. Questions: open an issue at <https://github.c
 
 ## 中文
 
-Type4Me iPhone 版是一个语音键盘：你按住键盘上的麦克风，Type4Me 录下你的话，发给你选择的语音识别服务，再把文字输入到光标处。开发者没有为这个 App 运营任何服务器，也不会收到你的任何数据。
+Type4Me iPhone 版是一个语音键盘：你按下键盘上的麦克风，Type4Me 录下你的话，发给你选择的语音识别服务，再把文字输入到光标处。开发者没有为这个 App 运营任何服务器，也不会收到你的任何数据。
 
 ### 哪些数据会离开你的 iPhone
 
 Type4Me 只把数据发给你自己配置的第三方服务（使用你自己的账号和 API Key），并且要先在 App 里征得你的同意：
 
-- **语音识别服务**（例如火山引擎、Soniox、Deepgram、OpenAI）：接收你按住说话期间录下的声音，以及你设置的热词。
-- **文本模型服务**（例如 DeepSeek、OpenAI、Anthropic Claude、Google Gemini）：只在你使用需要处理文字的模式（如智能感知、语音润色、翻译）时，接收识别出的文字。你在键盘上选中文字、说出它应该是什么时，它会接收选中的文字和你说的话。智能感知和选中纠正还会附上当前输入框里光标前最多 300 字、光标后最多 100 字，让专有词和语气与已有内容一致；密码、验证码和银行卡输入框一律不读，看起来像密钥的内容也会跳过，可以在「设置 › 输入框上下文」里关掉。
+- **语音识别服务**（例如火山引擎、Soniox、Deepgram、OpenAI）：接收从你按下麦克风到点完成期间录下的声音（听写和说命令都是），以及你设置的热词。
+- **文本模型服务**（例如 DeepSeek、OpenAI、Anthropic Claude、Google Gemini）：接收识别出的文字；「听写整理」选「原样输出」时不发送。你在键盘上选中文字、说出它应该是什么时，它会接收选中的文字和你说的话。智能整理和选中纠正还会附上当前输入框里光标前最多 300 字、光标后最多 100 字，让专有词和语气与已有内容一致；密码、验证码和银行卡输入框一律不读，看起来像密钥的内容也会跳过，可以在「设置 › 隐私与数据」里关掉「读取输入框上下文」。
+  如果打开「智能排序」（默认关闭，打开时单独征得同意），你用 Type4Me 键盘打中文时，它会在你打字和停顿时接收正在输入的拼音、这次输入中已经选好的字、最多 10 个候选词和光标前的文字（连同选好的字最多 40 个），返回改正后的整句（只作为一个候选）和候选的顺序。打英文时，它会接收正在打的词和光标前最多 40 个字，返回改正后的拼写，同样只作为候选；App 标明用途的姓名、地址等输入框和关掉自动更正的输入框除外。密码、验证码和银行卡输入框，以及光标前的文字看起来像密钥时，都不发送；关掉「读取输入框上下文」后不附带光标前的文字，但仍会发送拼音、英文词、候选词和已经选好的字。
+  为了贴合你的习惯，这些请求还会附上键盘记住的一小部分内容（见下文）：打开「参考打过的内容」时（打开智能排序后默认打开），最近用这个键盘打过的最多 5 句话，不分在哪个 App 里打的，合计最多 120 个字；打开「推荐词」时最多 8 个常用词，打开「记住选词」时最多 8 条选词记录（拼音和选中的词）。上面这些输入框、App 标明用途的姓名、地址等输入框，以及关掉「读取输入框上下文」时，都不附上。
+  如果同时打开「推荐词」（默认关闭），键盘弹出时和每次输入中文后，文本模型还会接收光标前最多 40 个字，用来推荐接下来的内容。上面这些输入框同样不发送，App 标明用途的姓名、地址等输入框也不发送；关掉「读取输入框上下文」或「智能排序」后，不会为推荐词发送任何内容。
+  打开「AI 辅助」（默认关闭，和「智能排序」分开征得同意；两者分开之前同意过智能排序的，当时列明的内容继续有效）后，可以改写和翻译文字。显示按钮不会发送任何内容。只有点了更礼貌、更简短或翻译，文本模型才会接收你选中的文字；没有选中时，接收光标前的文字，最多 1000 个字。结果先给你预览，点「替换」才会换掉原文。上面这些输入框和看起来像密钥的内容同样不发送；关掉「读取输入框上下文」后只发送你选中的文字。原文和结果都不保存。
+  打开「AI 辅助」后还可以给复制的消息拟回复。只有点了「回复」，键盘才会为此读取剪贴板，文本模型会接收你复制的消息（最多 2000 个字，包括其中对方写的内容）、光标前最多 300 个字；同时打开「智能排序」时，还有上面说的最近几句话和常用词。看起来像密钥的内容和密码管理器标为私密的内容不发送；在上面这些输入框和 App 标明用途的姓名、地址等输入框里，不读取也不发送。关掉「读取输入框上下文」后只发送复制的消息。点了草稿才会插入输入框，Type4Me 不会替你发送。如果复制的是聊天截图，键盘先在本机识别里面的文字，没有文字或看起来像密钥时不发送；否则文本模型会接收缩小后的整张截图，包括里面的群名、名字、头像和所有消息。模型看不了图片时，还会再发送识别出的文字（最多最后 2000 个字）。消息、截图和草稿都不保存。
+  打开「AI 辅助」后还可以按住麦克风，或点「说出命令」来说命令。文本模型会接收识别出的命令、你选中的文字（最多 2000 个字）和光标前的文字（最多 1000 个字）。只有命令说到回复或复制的内容时，键盘才会读取剪贴板，并发送复制的文字（最多 2000 个字，包括其中别人写的内容）。看起来像密钥的内容和密码管理器标为私密的内容不发送；在上面这些输入框和 App 标明用途的姓名、地址等输入框里不能用命令。关掉「读取输入框上下文」后不发送光标前的文字。结果先给你预览，点一下才会插入输入框，Type4Me 不会替你发送。命令和结果都不保存，也不进听写历史。
 
-这些服务按各自的隐私政策和你与它们之间的协议处理数据。你可以随时在「设置 › 隐私」里撤回授权，撤回后重新同意之前不能听写。
+这些服务按各自的隐私政策和你与它们之间的协议处理数据。你可以随时在「设置 › 隐私与数据」里撤回授权，撤回后重新同意之前不能听写，「智能排序」和「AI 辅助」也会关闭。
 
 ### 哪些数据只留在你的 iPhone 上
 
 - 听写历史、热词、片段替换和模式只保存在这台 iPhone 上。
-- API Key 保存在 iOS 钥匙串里。
-- 诊断记录只记录会话事件（不含你说的内容），保存在本机，只有你自己复制时才会分享出去。
+- API Key 保存在 iOS 钥匙串里。打开「键盘内录音」后，钥匙串里会另存一份给键盘用，关闭开关或撤回授权时删除。「智能排序」对处理模型的密钥也是这样。
+- 打开「推荐词」后，键盘会记住你用它打过的中文词和短句（最多 20 个字）：次数、最近一次的时间、是不是一整句，以及使用场景（在句首还是句中、内容像不像在聊技术、回车键的类型，以及在句中时前面的一两个字）。这份记录保存在这台 iPhone 上，不进备份。打开「智能排序」后，最常用的词会像上面说的那样发给文本模型；次数、时间和使用场景不会发出去。密码、验证码、银行卡和纯数字输入框，App 标明用途的姓名、地址等输入框，以及光标前的文字看起来像密钥时，都不记录。
+- 打开「本机排序」时（默认打开），键盘自带的小语言模型会把候选词和光标前最多 32 个字放在一起比较，把更合适的排到最前；模型用不了时，改按下面说的选词和常用词比较。全部在这台 iPhone 上完成，不保存也不发送。关掉「读取输入框上下文」时，以及在密码、验证码和银行卡输入框里，不看光标前的文字。同时打开「智能排序」时，它能决定的短词不再发给文本模型。
+- 打开「记住选词」时（默认打开），键盘会记住你打什么拼音选了哪个词（包括里面的英文）、次数和最近一次的时间，下次排在最前。这份记录保存在这台 iPhone 上，不进备份。打开「智能排序」后，每次最多有 8 条会像上面说的那样发给文本模型，它可能会把别的候选排到前面。上面列出的输入框里都不记录。
+- 打开「智能排序」后，键盘还会记住你用它打过的句子，不分 App，像上面说的那样让文本模型知道你最近在忙什么。打开「推荐词」时，键盘也会把这些句子再推荐给你，这一步不发送任何内容。最多保存 200 句；超过 30 天的不再使用，并在下次保存时删除。含有长数字、邮箱、链接或看起来像密钥的句子不保存；上面列出的输入框里，以及关掉「读取输入框上下文」时，都不记录。用其他键盘打的字、收到的消息和听写的内容不在其中。这份记录保存在这台 iPhone 上，不进备份；关掉「参考打过的内容」就会删除。
+- 键盘会记住你的手指平均偏离键中心多少，用来判断你想按的是哪个键。只有一个平均值，不含字母和单次落点，保存在这台 iPhone 和它的备份里，从不发送，删除 App 时一并删除。
+- 打开「记住改正」时（默认打开），键盘会记住你把刚打的词换成了哪个词：打的字母、改成的词、次数和最近一次的时间，下次给出改过的词。点了推荐的整句又改掉几个字时，也会记住原来的句子和改成的句子（各最多 20 个字）。最多 500 条，保存在这台 iPhone 上，不进备份。这份记录本身不会发送；打开「智能排序」后，因此排进候选的词会和其他候选一样发给文本模型，你重新选的那个词也可能记为一条选词记录。上面列出的输入框里、关掉「读取输入框上下文」时，以及看起来像密钥的词，都不记录。每一条都可以在「设置 › 打字 › 高级 › 记住改正」里查看和删除。
+- 快捷短语和你为它填写的地址存在这台 iPhone 和它的备份里，直到你删除。日期和时间在这台 iPhone 上填入，地址就是你填的那一个，不会读取定位。插入短语不发送任何内容；进了输入框之后，和其他文字一样对待。
+- 长按键盘上方的词，可以撤销刚学到的、删除这个词的全部记录，或者屏蔽它。屏蔽的词和屏蔽的时间保存在这台 iPhone 上，最多 500 个，不进备份，也不会发送。可以在「设置 › 打字 › 高级 › 屏蔽的词」里查看和删除。
+- 「设置 › 隐私与数据 › 导出与导入」可以把热词、快捷短语、模糊音、选词记录、改正记录、常用词句、最近打过的句子和屏蔽的词，连同次数、时间和使用场景，存成一个文件。次数、时间和使用场景只会这样离开这台 iPhone，而且只在你导出并选好去处时发生。包含哪几类由你选；API Key、听写历史和快捷短语用的地址不在其中，看起来像密钥、长数字、邮箱或链接的内容会排除，但这类检查可能有遗漏。文件没有加密，拿到它的人都能看到内容。导入文件会加到上面说的这些记录里，遵守同样的规则；文件只在这台 iPhone 上读取，不发送给任何人。
+- 诊断记录只记录会话事件（不含你说的内容），保存在本机，只有你自己复制时才会分享出去。设置里还会显示智能排序和推荐词最近一次的结果，只有时间和结果类型，不含你打的内容。
 
 ### Type4Me 不做的事
 
-- 不记录你用其他键盘输入的内容，不按住麦克风时不录音。
+- 不记录你用其他键盘输入的内容，不用麦克风开始录音时不录音。
 - 不使用任何统计、广告或追踪，不出售数据，也不与数据经纪商共享。
 - 没有账号体系。
 
@@ -82,13 +112,13 @@ Type4Me 只把数据发给你自己配置的第三方服务（使用你自己的
 
 ### 权限
 
-- **麦克风**：在你按住说话时录音。
+- **麦克风**：从你按下麦克风到点完成或取消期间录音。
 - **相机**：只用于扫描 Mac 版 Type4Me 显示的二维码，导入配置。
-- **键盘完全访问**：让键盘和负责录音的 Type4Me App 通信，iOS 要求打开这一项才能做到。
+- **键盘完全访问**：让键盘和负责录音的 Type4Me App 通信；打开「键盘内录音」后，由键盘自己录音并发给同样的服务；打开「智能排序」后，键盘会把你打的内容发给处理模型，并保存你最近打过的句子；打开「AI 辅助」后，会发送你要改写的文字、要回复的消息和说的命令；打开「推荐词」后，键盘会保存你常用的词；打开「记住选词」后，会保存你选过的词；打开「记住改正」后，会保存你改正过的词。iOS 要求打开这一项才能做到。
 
 ### 删除数据
 
-「设置 › 清空历史」删除历史记录；「设置 › 删除识别、处理配置和模式」删除密钥和模式；删除 App 会清除它保存的全部内容。
+「设置 › 隐私与数据 › 清空历史」删除历史记录；「设置 › 隐私与数据 › 清空打字记录」删除键盘记住的词、选词、改正和最近打过的句子，屏蔽的词会保留，在「设置 › 打字 › 高级 › 屏蔽的词」里删除；「设置 › 隐私与数据 › 删除识别、处理配置和模式」删除密钥和模式；快捷短语和地址在「设置 › 快捷短语」里删除；删除 App 会清除它保存的全部内容。已经导出的偏好文件不受影响，请在保存的地方删除。
 
 ### 儿童
 

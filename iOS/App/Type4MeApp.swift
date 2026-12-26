@@ -51,8 +51,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var language = AppLanguage.current
 
     init() {
+        // Before the keyboard's setup is written for the first time.
+        AIConsent.separateAssist()
         session = VoiceSession(history: history, log: log)
+        collectFromKeyboard()
         ConfigStore.refreshSharedFlags()
+        DarwinNotifier.shared.observe(DarwinName.inbox) { [weak self] in self?.collectFromKeyboard() }
         // Before the keyboard next reads the library.
         ModeLibrary.addIntelliSenseIfNeeded()
         DarwinNotifier.shared.observe(DarwinName.keyboardAppeared) { [weak self] in
@@ -105,14 +109,66 @@ final class AppModel: ObservableObject {
         language = AppLanguage.current
     }
 
+    /// What the keyboard dictated and learned without the app.
+    private func collectFromKeyboard() {
+        let items = KeyboardInbox.drain()
+        guard !items.isEmpty else { return }
+        history.merge(items.compactMap(\.entry))
+        let added = items.compactMap(\.hotword).filter { VocabularyStore.shared.addHotword($0) }.count
+        log.add(L(
+            "收到键盘独立完成的 \(items.compactMap(\.entry).count) 条听写、\(added) 个热词",
+            "Took in \(items.compactMap(\.entry).count) dictations and \(added) hotwords from the keyboard"
+        ))
+    }
+
+    /// Settings › Record in Keyboard. On, the keyboard gets its own copy of
+    /// the setup and the voice session has nothing left to do.
+    func setKeyboardRecording(_ on: Bool) {
+        SharedSettings.keyboardRecording = on
+        KeyboardSetupMirror.refresh()
+        guard on else {
+            startSessionIfDue()
+            return
+        }
+        askKeyboardConsentIfNeeded()
+        if AVAudioApplication.shared.recordPermission == .undetermined {
+            // WebKit records under this app's permission, and the keyboard
+            // can't ask for it.
+            AVAudioApplication.requestRecordPermission { _ in }
+        }
+        endSessionIfKeyboardDictates()
+    }
+
+    private func endSessionIfKeyboardDictates() {
+        guard session.isActive, KeyboardSetupMirror.isInPlace else { return }
+        session.endSession(reason: L("键盘自己听写，不需要会话", "the keyboard dictates by itself"))
+    }
+
+    /// Without the user's OK the keyboard has no copy of the setup, so ask
+    /// here rather than when they next want to talk.
+    func askKeyboardConsentIfNeeded() {
+        guard SharedSettings.keyboardRecording, onboardingCompleted, hasConfig, pendingImport == nil,
+              !AIConsent.isGranted
+        else { return }
+        showsAIConsent = true
+    }
+
+    private func startSessionIfDue() {
+        guard onboardingCompleted, hasConfig, micGranted, !session.isActive, !KeyboardSetupMirror.isInPlace else { return }
+        startSession(trigger: L("打开 App", "app opened"))
+    }
+
     func didBecomeActive() {
         // The system language may have changed while we were away.
         if language != AppLanguage.current { language = AppLanguage.current }
         keyboardSeen = SharedSettings.keyboardLastSeen != nil
         session.appDidBecomeActive()
+        // A copy that couldn't be saved before gets another chance.
+        KeyboardSetupMirror.refresh()
         UpdateCheck.shared.checkIfDue()
-        guard onboardingCompleted, hasConfig, micGranted, !session.isActive else { return }
-        startSession(trigger: L("打开 App", "app opened"))
+        collectFromKeyboard()
+        startSessionIfDue()
+        askKeyboardConsentIfNeeded()
     }
 
     /// Starts the voice session once the user has agreed to send speech and
@@ -134,17 +190,22 @@ final class AppModel: ObservableObject {
         pendingSessionStart = nil
         guard agreed else { return }
         AIConsent.grant()
+        KeyboardSetupMirror.refresh()
         log.add(L(
             "已同意向 \(AIConsent.recipients.map(\.name).joined(separator: "、")) 发送语音和文字",
             "Agreed to send speech and text to \(AIConsent.recipients.map(\.name).joined(separator: ", "))"
         ))
-        if let pending, micGranted, !session.isActive {
+        endSessionIfKeyboardDictates()
+        // Opening the app would have started a session; the keyboard no
+        // longer needs one. A link from the keyboard still gets it.
+        if let pending, micGranted, !session.isActive, pending.confirm || !KeyboardSetupMirror.isInPlace {
             startSession(trigger: pending.trigger, confirm: pending.confirm)
         }
     }
 
     func revokeAIConsent() {
         AIConsent.revokeAll()
+        KeyboardSetupMirror.refresh()
         session.endSession(reason: L("撤回第三方 AI 服务授权", "third-party AI permission withdrawn"))
         configVersion += 1
     }
@@ -171,6 +232,7 @@ final class AppModel: ObservableObject {
         if selection.textOutput, let textOutput = payload.textOutput {
             TextOutputSettings.apply(textOutput)
         }
+        KeyboardSetupMirror.refresh()
         AppSettings.syncedFromMac = true
         configVersion += 1
         let asrCount = payload.allASRs.filter { selection.asrs.contains($0.provider) }.count
@@ -218,6 +280,7 @@ struct RootView: View {
             }
         }
         .tint(T4.ink)
+        .toggleStyle(T4SwitchStyle())
         .id(model.language)
         .environment(\.locale, model.language.locale)
         .sheet(item: $model.pendingImport) { pending in

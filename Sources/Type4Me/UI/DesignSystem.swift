@@ -118,8 +118,9 @@ enum TF {
 
     // MARK: Settings Palette
 
-    // Light values intentionally match the pre-dark-mode palette, including alpha.
-    // Neutral overlays retain their original per-control opacity and compositing.
+    // Every text and accent color reads at 4.5:1 or better on every settings
+    // surface, in both appearances (`SettingsThemeTests`). Do not dim them with
+    // `.opacity`; pick a quieter token instead.
     static let settingsInk = adaptiveColor(light: (0, 0, 0), dark: (1, 1, 1))
     static let settingsFieldText = adaptiveColor(light: (0.10, 0.10, 0.10), dark: (0.94, 0.94, 0.94))
     static let settingsFieldPlaceholder = adaptiveColor(light: (0.42, 0.42, 0.42), dark: (0.67, 0.67, 0.67))
@@ -138,12 +139,18 @@ enum TF {
     static let settingsNavActive = adaptiveColor(light: (0.10, 0.10, 0.10), dark: (0.92, 0.92, 0.92))
     static let settingsText = adaptiveColor(light: (0.075, 0.075, 0.075), dark: (0.94, 0.94, 0.94))
     static let settingsTextSecondary = adaptiveColor(light: (0.30, 0.30, 0.30), dark: (0.78, 0.78, 0.78))
-    static let settingsTextTertiary = adaptiveColor(light: (0.48, 0.48, 0.48), dark: (0.67, 0.67, 0.67))
+    static let settingsTextTertiary = adaptiveColor(light: (0.40, 0.40, 0.40), dark: (0.70, 0.70, 0.70))
     static let settingsOnStrong = adaptiveColor(light: (1, 1, 1), dark: (0.08, 0.08, 0.08))
-    static let settingsAccentGreen = adaptiveColor(light: (0.30, 0.62, 0.35), dark: (0.46, 0.82, 0.51))
-    static let settingsAccentAmber = adaptiveColor(light: (0.78, 0.55, 0.15), dark: (0.94, 0.72, 0.32))
-    static let settingsAccentRed = adaptiveColor(light: (0.80, 0.28, 0.22), dark: (1.0, 0.55, 0.49))
+    static let settingsAccentGreen = adaptiveColor(light: (0.15, 0.45, 0.23), dark: (0.46, 0.82, 0.51))
+    static let settingsAccentAmber = adaptiveColor(light: (0.54, 0.35, 0.04), dark: (0.94, 0.72, 0.32))
+    static let settingsAccentRed = adaptiveColor(light: (0.71, 0.21, 0.16), dark: (1.0, 0.55, 0.49))
     static let settingsAccentBlue = adaptiveColor(light: (0.15, 0.36, 0.94), dark: (0.52, 0.72, 1.0))
+    /// Track of a switch that is on, and the filled part of a slider. The thumb
+    /// is white in both appearances, so this must stay clear of white too: ink
+    /// would turn white in dark mode and hide it.
+    static let settingsSwitchOn = Color(red: 47 / 255, green: 158 / 255, blue: 79 / 255)
+    /// Selected pill of a segmented control, on `settingsCardAlt`.
+    static let settingsSegmentActive = adaptiveColor(light: (1, 1, 1), dark: (0.33, 0.33, 0.33))
 
     // MARK: Spacing
 

@@ -100,7 +100,7 @@ struct ImportView: View {
             if let modes = payload.modes, !modes.isEmpty {
                 group(
                     L("模式", "Modes"),
-                    note: L("同名的模式会更新；新模式加到模式列表里，键盘上有空位时会直接放上去。", "Existing modes are updated. New ones join the mode list and go on the keyboard if there's room.")
+                    note: L("同名的模式会更新；自定义模式可以在「设置 › 听写」里选用，不会自动换上。", "Existing modes are updated. Choose a custom one under Settings › Dictation; it isn't switched to by itself.")
                 ) {
                     ForEach(Array(modes.enumerated()), id: \.element.id) { index, mode in
                         if index > 0 { Divider().overlay(T4.border) }
@@ -281,7 +281,7 @@ struct ImportView: View {
             } label: {
                 Image(systemName: isOn.wrappedValue ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 22))
-                    .foregroundStyle(isOn.wrappedValue ? T4.ink : T4.ink.opacity(0.25))
+                    .foregroundStyle(isOn.wrappedValue ? T4.ink : T4.controlOutline)
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(.plain)

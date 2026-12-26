@@ -84,7 +84,7 @@ struct IssueReportSheet: View {
                     systemImage: reportStatus.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                 )
                     .font(.system(size: 11))
-                    .foregroundStyle(reportStatus.isError ? .orange : .green)
+                    .foregroundStyle(reportStatus.isError ? TF.settingsAccentAmber : TF.settingsAccentGreen)
             }
 
             if let authorization = githubAuthorization {

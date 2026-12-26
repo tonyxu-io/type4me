@@ -43,6 +43,16 @@ struct ModeDefinition: Codable, Identifiable, Equatable, Sendable {
 
     var isBuiltIn: Bool { kind != .custom }
 
+    /// Something the user wrote to clean up dictation with: a mode of their
+    /// own, or a built-in one with an edited prompt.
+    var isOwnCleanup: Bool {
+        switch kind {
+        case .custom: return true
+        case .formalWriting, .agentMode: return !prompt.isEmpty
+        case .intelliSense, .quick, .translation: return false
+        }
+    }
+
     var displayName: String {
         if let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return name }
         return Self.builtInName(kind, target: translationTarget)
@@ -210,6 +220,18 @@ struct DictationMode: RawRepresentable, Hashable, Codable, Identifiable, Sendabl
         return L("已删除的模式", "Deleted Mode")
     }
 
+    /// An SF Symbol, for where the name doesn't fit. Same symbols as the Mac mode list.
+    var symbol: String {
+        switch kind {
+        case .intelliSense: return "sparkles"
+        case .quick: return "bolt"
+        case .formalWriting: return "wand.and.stars"
+        case .translation: return "character.book.closed"
+        case .agentMode: return "paperplane"
+        case .custom: return "slider.horizontal.3"
+        }
+    }
+
     var processingLabel: String {
         switch kind {
         case .intelliSense: return L("整理中", "Polishing")
@@ -223,9 +245,17 @@ struct DictationMode: RawRepresentable, Hashable, Codable, Identifiable, Sendabl
 
     var usesLLM: Bool { kind != .quick }
 
-    /// Chips on the keyboard, as chosen in Settings › Modes.
+    /// Those that were on the keyboard while it had a mode picker.
     static var keyboardOrder: [DictationMode] {
         ModeLibrary.keyboardModes.map(DictationMode.init)
+    }
+
+    /// What could be picked then. Voice Polish was off the dial from the
+    /// start, not because the user took it off, so it is here either way.
+    static var menuOrder: [DictationMode] {
+        let shown = keyboardOrder
+        let main = [quick, formalWriting, translation, intelliSense].filter { $0 == formalWriting || shown.contains($0) }
+        return main + shown.filter { !main.contains($0) }
     }
 
     /// Every mode in the library, for filters and pickers in the app.

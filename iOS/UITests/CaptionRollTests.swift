@@ -12,10 +12,10 @@ final class CaptionRollTests: XCTestCase {
         let field = app.textFields.firstMatch
         guard field.waitForExistence(timeout: 5) else { throw XCTSkip("No text field") }
         field.tap()
-        let mic = app.descendants(matching: .any).matching(NSPredicate(format: "label == '按住说话' OR label == 'Hold to talk'")).firstMatch
+        let mic = app.descendants(matching: .any).matching(NSPredicate(format: "label == '听写' OR label == 'Dictate'")).firstMatch
         guard mic.waitForExistence(timeout: 4) else { throw XCTSkip("Type4Me keyboard not active") }
         sleep(1)
-        // A quick tap locks recording on.
+        // A short press dictates, and recording goes on.
         mic.tap()
         for i in 0..<9 {
             sleep(2)

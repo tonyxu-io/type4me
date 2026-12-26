@@ -43,7 +43,7 @@ final class KeyboardDriverTests: XCTestCase {
         sleep(1)
         snap("01-idle")
 
-        // A quick tap locks recording on.
+        // A short press dictates, and recording goes on.
         mic.tap()
         usleep(250_000)
         snap("02-listening")
@@ -68,21 +68,29 @@ final class KeyboardDriverTests: XCTestCase {
         sleep(2)
         snap("08-final")
 
-        // Hold to talk, then slide left to cancel; the screen recording
+        // Hold for a command, then slide left to cancel; the screen recording
         // captures the gesture states.
-        let idleMic = notes.descendants(matching: .any).matching(NSPredicate(format: "label == '按住说话' OR label == 'Hold to talk'")).firstMatch
+        let idleMic = notes.descendants(matching: .any).matching(NSPredicate(format: "label == '听写' OR label == 'Dictate'")).firstMatch
         let center = idleMic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         center.press(forDuration: 3.0, thenDragTo: center.withOffset(CGVector(dx: -110, dy: 0)))
         sleep(2)
-        // Hold to talk and release to insert.
-        center.press(forDuration: 4.0)
-        sleep(5)
-        snap("09-hold-result")
+        // Hold for a command: letting go keeps recording, and only a tap on
+        // the preview inserts.
+        center.press(forDuration: 1.0)
+        sleep(3)
+        snap("09-command-recording")
+        notes.descendants(matching: .any).matching(NSPredicate(format: "label == '结束说话' OR label == 'Finish talking'")).firstMatch.tap()
+        let insert = notes.buttons["command.insert"]
+        XCTAssertTrue(insert.waitForExistence(timeout: 6))
+        snap("09a-command-preview")
+        insert.tap()
+        XCTAssertTrue(insert.waitForNonExistence(timeout: 2))
+        snap("09-command-inserted")
 
-        // Lock, then cancel with the key that stands in for undo.
+        // Dictate, then cancel with the key that stands in for undo.
         idleMic.tap()
         sleep(2)
-        snap("09b-locked")
+        snap("09b-dictating")
         let cancelKey = notes.buttons.matching(NSPredicate(format: "label CONTAINS '取消' OR label CONTAINS 'Cancel'")).firstMatch
         if cancelKey.exists { cancelKey.tap() }
         sleep(1)
@@ -209,7 +217,7 @@ final class KeyboardDriverTests: XCTestCase {
         guard search.waitForExistence(timeout: 5) else { snap("no-search"); return }
         search.tap()
         sleep(1)
-        let mic = app.descendants(matching: .any).matching(NSPredicate(format: "label == '按住说话' OR label == 'Hold to talk'")).firstMatch
+        let mic = app.descendants(matching: .any).matching(NSPredicate(format: "label == '听写' OR label == 'Dictate'")).firstMatch
         if !mic.waitForExistence(timeout: 2) {
             let globe = app.buttons.matching(NSPredicate(format: "label == 'Next keyboard' OR label == '下一个键盘'")).firstMatch
             if globe.exists {
@@ -256,7 +264,7 @@ final class KeyboardDriverTests: XCTestCase {
         app.textFields.firstMatch.tap()
         sleep(2)
         snap("dk-idle")
-        let mic = app.descendants(matching: .any).matching(NSPredicate(format: "label == '按住说话' OR label == 'Hold to talk'")).firstMatch
+        let mic = app.descendants(matching: .any).matching(NSPredicate(format: "label == '听写' OR label == 'Dictate'")).firstMatch
         if mic.exists { mic.tap() }
         sleep(3)
         snap("dk-rec")
@@ -275,6 +283,13 @@ final class KeyboardDriverTests: XCTestCase {
         app.launch()
         sleep(2)
         func pick(_ option: String) {
+            let page = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'General & About' OR label BEGINSWITH '通用与关于'")).firstMatch
+            for _ in 0..<4 where !(page.exists && page.isHittable) {
+                app.swipeUp(velocity: .slow)
+                sleep(1)
+            }
+            if page.exists { page.tap() }
+            sleep(1)
             let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Language' OR label BEGINSWITH '语言'")).firstMatch
             for _ in 0..<4 where !(picker.exists && picker.isHittable) {
                 app.swipeUp(velocity: .slow)
@@ -315,7 +330,7 @@ final class KeyboardDriverTests: XCTestCase {
         let field = app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch
         field.tap()
         sleep(1)
-        let mic = app.descendants(matching: .any).matching(NSPredicate(format: "label == '按住说话' OR label == 'Hold to talk'")).firstMatch
+        let mic = app.descendants(matching: .any).matching(NSPredicate(format: "label == '听写' OR label == 'Dictate'")).firstMatch
         if !mic.waitForExistence(timeout: 2) {
             let globe = app.buttons.matching(NSPredicate(format: "label == 'Next keyboard' OR label == '下一个键盘'")).firstMatch
             if globe.exists {
@@ -327,6 +342,9 @@ final class KeyboardDriverTests: XCTestCase {
         sleep(2)
         snap("o-try-keyboard")
         let hideKey = app.descendants(matching: .any)["keyboard.hide"]
+        // It is in the assistant panel.
+        let assistant = app.descendants(matching: .any)["typing.assistant"]
+        if !hideKey.exists, assistant.exists { assistant.tap() }
         print("HIDEKEY exists=\(hideKey.exists)")
         hideKey.tap()
         sleep(2)
@@ -341,7 +359,7 @@ final class KeyboardDriverTests: XCTestCase {
         snap("o-try-hidden-by-tap")
     }
 
-    /// Settings, the speech and text model pages, and the mode editors.
+    /// Settings, the speech and text model pages, and the pages under it.
     func testSimSettingsPages() throws {
         let app = XCUIApplication()
         app.launchEnvironment = ["T4M_DEMO": "1", "T4M_TAB": "settings"]
@@ -366,17 +384,12 @@ final class KeyboardDriverTests: XCTestCase {
         }
         open("识别服务"); snap("s2-asr"); back()
         open("处理模型"); snap("s3-llm"); back()
-        app.swipeUp(velocity: .slow); sleep(1)
-        snap("s4-settings-lower")
-        open("模式"); snap("s5-modes")
-        open("智能感知"); snap("s6-intellisense"); back()
-        open("快速"); snap("s7-quick"); back()
-        open("翻译"); snap("s8-translate"); back()
-        let new = app.buttons.matching(NSPredicate(format: "label CONTAINS '新建模式'")).firstMatch
-        for _ in 0..<3 where !(new.exists && new.isHittable) { app.swipeUp(velocity: .slow) }
-        if new.exists { new.tap() }
-        sleep(1)
-        snap("s9-new-mode")
+        open("听写"); snap("s4-dictation"); back()
+        open("AI 辅助"); snap("s5-assist"); back()
+        open("打字"); snap("s6-typing")
+        open("高级"); snap("s7-typing-advanced"); back(); back()
+        open("词汇"); snap("s8-vocabulary"); back()
+        open("隐私与数据"); snap("s9-privacy")
     }
 
     /// Fake scan of five cycling codes, then the import page and the result.
@@ -393,11 +406,12 @@ final class KeyboardDriverTests: XCTestCase {
         let sync = app.buttons.matching(NSPredicate(format: "label CONTAINS '同步所选' OR label CONTAINS 'Sync Selected'")).firstMatch
         if sync.exists { sync.tap() }
         sleep(2)
-        let modes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '模式'")).firstMatch
-        for _ in 0..<4 where !(modes.exists && modes.isHittable) { app.swipeUp(velocity: .slow) }
-        if modes.exists { modes.tap() }
+        // Modes from the Mac are choices for dictation.
+        let dictation = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '听写'")).firstMatch
+        for _ in 0..<4 where !(dictation.exists && dictation.isHittable) { app.swipeUp(velocity: .slow) }
+        if dictation.exists { dictation.tap() }
         sleep(1)
-        snap("y5-modes-after")
+        snap("y5-dictation-after")
     }
 
     func testSimGestures() throws {
@@ -407,20 +421,20 @@ final class KeyboardDriverTests: XCTestCase {
         sleep(2)
         app.textFields.firstMatch.tap()
         sleep(1)
-        let mic = app.descendants(matching: .any).matching(NSPredicate(format: "label == '按住说话' OR label == 'Hold to talk'")).firstMatch
+        let mic = app.descendants(matching: .any).matching(NSPredicate(format: "label == '听写' OR label == 'Dictate'")).firstMatch
         guard mic.waitForExistence(timeout: 3) else { return }
         let center = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         print("MARK hold-cancel")
         center.press(forDuration: 2.0, thenDragTo: center.withOffset(CGVector(dx: -120, dy: 0)), withVelocity: .slow, thenHoldForDuration: 1.0)
         sleep(2)
-        print("MARK hold-lock")
-        center.press(forDuration: 2.0, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -90)), withVelocity: .slow, thenHoldForDuration: 1.0)
+        print("MARK hold-command")
+        center.press(forDuration: 1.0)
         sleep(2)
-        snap("g-locked")
+        snap("g-command")
         app.buttons.matching(NSPredicate(format: "label CONTAINS '取消' OR label CONTAINS 'Cancel'")).firstMatch.tap()
         sleep(1)
-        print("MARK hold-release")
-        center.press(forDuration: 3.0)
+        print("MARK short-press")
+        center.press(forDuration: 0.1)
         sleep(3)
         snap("g-after")
     }
@@ -508,7 +522,7 @@ final class KeyboardDriverTests: XCTestCase {
     }
 
     private func ensureType4MeKeyboard() throws -> XCUIElement {
-        let mic = notes.descendants(matching: .any).matching(NSPredicate(format: "label == '按住说话' OR label == 'Hold to talk'")).firstMatch
+        let mic = notes.descendants(matching: .any).matching(NSPredicate(format: "label == '听写' OR label == 'Dictate'")).firstMatch
         let globe = notes.buttons.matching(NSPredicate(format: "label == 'Next keyboard' OR label == '下一个键盘'")).firstMatch
         if mic.waitForExistence(timeout: 1.5) { return mic }
         if globe.exists {

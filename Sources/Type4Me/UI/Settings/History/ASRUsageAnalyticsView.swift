@@ -225,7 +225,7 @@ public struct ASRUsageAnalyticsView: View {
                                 VStack(alignment: .trailing, spacing: 2) {
                                     Text(formatBadPercentage(row.badPercentage))
                                         .font(.system(size: 11, weight: .medium, design: .rounded))
-                                        .foregroundStyle(row.badCount > 0 ? .red : TF.settingsTextSecondary)
+                                        .foregroundStyle(row.badCount > 0 ? TF.settingsAccentRed : TF.settingsTextSecondary)
                                     if row.badCount > 0 {
                                         Text(String(format: L("%d 条", "%d recs"), row.badCount))
                                             .font(.system(size: 9))

@@ -119,9 +119,9 @@ struct ASRSettingsView: View {
                     .pickerStyle(.segmented)
                 }
             } header: {
-                Text(L("服务", "Service"))
+                Text(L("服务", "Service")).foregroundStyle(T4.secondary)
             } footer: {
-                Text(serviceFooter)
+                Text(serviceFooter).foregroundStyle(T4.secondary)
             }
 
             if !shownFields.isEmpty {
@@ -130,7 +130,7 @@ struct ASRSettingsView: View {
                         fieldRow(field)
                     }
                 } header: {
-                    Text(L("设置", "Settings"))
+                    Text(L("设置", "Settings")).foregroundStyle(T4.secondary)
                 }
             }
 
@@ -149,7 +149,7 @@ struct ASRSettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(DottedCanvas())
+        .background(DottedCanvas(base: T4.formBackground))
         .navigationTitle(L("识别服务", "Speech Service"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -186,7 +186,7 @@ struct ASRSettingsView: View {
         let variant = entry.batch != nil && ASRRecognitionMode(credentials: effectiveValues) == .batch ? entry.batch! : entry.main
         var text = variant.isStreaming
             ? L("边说边出字。", "Text appears while you speak.")
-            : L("松手后上传整段录音再识别。", "The whole recording is uploaded when you let go.")
+            : L("点完成后上传整段录音再识别。", "The whole recording is uploaded when you tap Done.")
         if provider == .volcano, !(values["boostingTableID"] ?? "").isEmpty {
             text += L("热词表已从 Mac 同步，会一起使用。", " The hotword table synced from your Mac is used too.")
         }
@@ -364,7 +364,7 @@ struct LLMSettingsView: View {
                     }
                 }
             } header: {
-                Text(L("服务", "Service"))
+                Text(L("服务", "Service")).foregroundStyle(T4.secondary)
             }
 
             Section {
@@ -377,13 +377,14 @@ struct LLMSettingsView: View {
                     Button(L("恢复默认地址", "Restore Default URL")) { baseURL = preset.baseURL }
                 }
             } header: {
-                Text(L("接口地址", "Base URL"))
+                Text(L("接口地址", "Base URL")).foregroundStyle(T4.secondary)
             } footer: {
                 Text(preset.isCustom
                     ? L("填写 OpenAI 兼容接口的地址，会请求它的 /chat/completions。", "Enter an OpenAI-compatible base URL. Type4Me calls its /chat/completions.")
                     : preset.usesMessagesAPI
                         ? L("一般不用改，和 Mac 版默认一致，留空则使用默认地址。会请求它的 /messages。", "Usually no need to change this. It matches the Mac default; leave it empty to use the default. Type4Me calls its /messages.")
                         : L("一般不用改，和 Mac 版默认一致，留空则使用默认地址。", "Usually no need to change this. It matches the Mac default; leave it empty to use the default."))
+                .foregroundStyle(T4.secondary)
             }
 
             Section {
@@ -401,7 +402,7 @@ struct LLMSettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(DottedCanvas())
+        .background(DottedCanvas(base: T4.formBackground))
         .navigationTitle(L("处理模型", "Text Model"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -454,6 +455,7 @@ struct LLMSettingsView: View {
         do {
             try ConfigStore.save(endpoint, as: .llm)
             model.configVersion += 1
+            model.askKeyboardConsentIfNeeded()
             model.log.add(L("已手动保存处理模型：\(preset.name)", "Text model saved by hand: \(preset.name)"))
             dismiss()
         } catch {
@@ -571,25 +573,6 @@ struct ConnectionTestCard: View {
     private var detailColor: Color {
         if case .failed = state { return T4.recording }
         return T4.secondary
-    }
-}
-
-enum ConnectionTest {
-    enum State: Equatable {
-        case idle
-        case testing
-        case passed(ms: Int)
-        case failed(String)
-    }
-
-    static func llm(_ config: LLMEndpointConfig) async -> State {
-        let started = Date()
-        do {
-            _ = try await ChatClient(config: config).complete(system: nil, user: L("回复“好”。", "Reply with “OK”."), timeout: 10)
-            return .passed(ms: Int(Date().timeIntervalSince(started) * 1000))
-        } catch {
-            return .failed(error.localizedDescription)
-        }
     }
 }
 

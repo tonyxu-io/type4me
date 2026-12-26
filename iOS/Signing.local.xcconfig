@@ -1,0 +1,8 @@
+// Fork only: leave this commit out of anything sent upstream. The file is
+// tracked although .gitignore lists it, so that a checkout of this fork signs
+// as is. It holds no secrets; keep it that way.
+
+DEVELOPMENT_TEAM = 68QTGZYK3U
+T4M_BUNDLE_ID_PREFIX = io.tonyxu.type4me
+T4M_DISPLAY_NAME = Type4Me Dev
+T4M_URL_SCHEME = type4me-dev

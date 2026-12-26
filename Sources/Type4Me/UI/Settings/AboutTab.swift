@@ -92,7 +92,7 @@ struct AboutTab: View {
                 if appState.lastUpdateCheck != nil && !appState.isCheckingUpdate {
                     HStack(spacing: 6) {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(TF.settingsAccentGreen)
                             .font(.system(size: 12))
                         Text(L("已是最新版本", "You're up to date"))
                             .font(.system(size: 12))
@@ -218,7 +218,7 @@ struct AboutTab: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(TF.settingsAccentAmber)
                         .font(.system(size: 12))
                     Text(failure.message(currentVersion: AppBuildInfo.current.version))
                         .font(.system(size: 11))

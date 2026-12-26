@@ -13,6 +13,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.R as MaterialR
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.type4me.android.ui.applyNavBarTopInset
@@ -58,9 +59,9 @@ class DiagnosticsActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) },
         )
         actions.addView(
-            MaterialButton(this).apply {
+            MaterialButton(this, null, MaterialR.attr.materialButtonOutlinedStyle).apply {
                 text = getString(R.string.diagnostics_clear)
-                setTextColor(color(R.color.brand_red))
+                setTextColor(color(R.color.danger))
                 setOnClickListener { confirmClear() }
             },
             LinearLayout.LayoutParams(0, dp(44), 1f),

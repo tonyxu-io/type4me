@@ -55,7 +55,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:textColor="@color/brand_red"
+        android:textColor="@color/danger"
         android:textSize="12sp"
         android:visibility="gone" />
 
@@ -99,7 +99,7 @@
             android:minWidth="0dp"
             android:text="@string/delete"
             android:textAllCaps="false"
-            android:textColor="@color/brand_red"
+            android:textColor="@color/danger"
             android:textSize="12sp"
             app:cornerRadius="18dp" />
     </LinearLayout>

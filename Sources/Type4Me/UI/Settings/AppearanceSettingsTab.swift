@@ -494,7 +494,7 @@ struct AppearanceSettingsTab: View, SettingsCardHelpers {
             HStack(spacing: 8) {
                 Slider(value: value, in: range)
                     .controlSize(.small)
-                    .tint(TF.settingsInk)
+                    .tint(TF.settingsSwitchOn)
                     .accessibilityLabel(label)
                     .accessibilityValue(display(value.wrappedValue))
                 Text(display(value.wrappedValue))

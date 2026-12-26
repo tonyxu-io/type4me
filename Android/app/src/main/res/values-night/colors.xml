@@ -5,7 +5,7 @@
     <color name="card_alt">#333333</color>
     <color name="ink">#F0F0F0</color>
     <color name="ink_secondary">#C7C7C7</color>
-    <color name="ink_tertiary">#ABABAB</color>
+    <color name="ink_tertiary">#B3B3B3</color>
     <color name="divider">#13FFFFFF</color>
     <color name="control_bg">#333333</color>
     <color name="tab_selected_content">#1A1A1A</color>
@@ -14,7 +14,10 @@
     <color name="tab_bar_glass_tint">#A61C1C1C</color>
     <color name="tab_bar_glass_border">#1FFFFFFF</color>
 
+    <color name="danger">#FF8C7D</color>
     <color name="success">#75D182</color>
+
+    <color name="control_outline">#8E8E8E</color>
 
     <color name="keyboard_bg">#0B0B0C</color>
     <color name="keyboard_card">#1D1D1F</color>

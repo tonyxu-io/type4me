@@ -329,3 +329,17 @@ private struct TFCloseButtonBody: View {
             .onHover { isHovered = $0 && isEnabled }
     }
 }
+
+/// The settings switch: green when on, the system's grey when off, with a white
+/// thumb that stands out on both. Use it for every `Toggle` drawn as a switch.
+struct TFSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration)
+            .toggleStyle(.switch)
+            .tint(TF.settingsSwitchOn)
+    }
+}
+
+extension ToggleStyle where Self == TFSwitchStyle {
+    static var tfSwitch: TFSwitchStyle { TFSwitchStyle() }
+}

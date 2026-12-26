@@ -428,7 +428,7 @@ class KeyboardView @JvmOverloads constructor(
     fun showError(message: String) {
         finishState()
         statusText.visibility = View.GONE
-        placeholderText.setTextColor(color(R.color.brand_red))
+        placeholderText.setTextColor(color(R.color.danger))
         placeholderText.text = message
         placeholderText.visibility = View.VISIBLE
         partialText.visibility = View.GONE

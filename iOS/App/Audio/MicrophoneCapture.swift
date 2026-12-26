@@ -54,6 +54,7 @@ final class MicrophoneCapture {
         guard activePath == nil else { return }
         var notes: [String] = []
         lastStartErrors = []
+        keeper.microphoneWillOpen()
         do {
             let format = try keeper.startInput { [weak self] buffer in self?.handle(buffer) }
             converter = AVAudioConverter(from: format, to: targetFormat)
@@ -74,6 +75,7 @@ final class MicrophoneCapture {
             lastStartErrors.append(error)
             notes.append(L("\(Path.separate.title)失败 \(Self.describe(error))", "\(Path.separate.title) failed: \(Self.describe(error))"))
             lastStartNotes = notes.joined(separator: "；")
+            keeper.microphoneWillClose()
             throw NSError(domain: "Type4Me", code: 2, userInfo: [NSLocalizedDescriptionKey: lastStartNotes])
         }
     }
@@ -100,6 +102,7 @@ final class MicrophoneCapture {
     }
 
     func stopEngine() {
+        if activePath != nil { keeper.microphoneWillClose() }
         switch activePath {
         case .shared?:
             keeper.stopInput()

@@ -24,6 +24,7 @@ actor OpenAIASRClient: SpeechRecognizer {
     private let logger = Logger(subsystem: "com.type4me.asr", category: "OpenAIASRClient")
 
     private var config: OpenAIASRConfig?
+    private var language: String?
     private var audioBuffer = Data()
     private var eventContinuation: AsyncStream<RecognitionEvent>.Continuation?
     private var _events: AsyncStream<RecognitionEvent>?
@@ -41,6 +42,7 @@ actor OpenAIASRClient: SpeechRecognizer {
             throw OpenAIASRError.invalidConfig
         }
         self.config = openAIConfig
+        language = options.language
         audioBuffer = Data()
 
         let (stream, continuation) = AsyncStream<RecognitionEvent>.makeStream()
@@ -128,6 +130,7 @@ actor OpenAIASRClient: SpeechRecognizer {
         body.appendMultipart(boundary: boundary, name: "file", filename: "audio.wav", mimeType: "audio/wav", data: wavData)
         body.appendMultipart(boundary: boundary, name: "model", value: config.model)
         body.appendMultipart(boundary: boundary, name: "response_format", value: "json")
+        if let language { body.appendMultipart(boundary: boundary, name: "language", value: language) }
         body.append("--\(boundary)--\r\n".data(using: .utf8)!)
         request.httpBody = body
 

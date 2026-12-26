@@ -6,6 +6,9 @@ struct ASRRequestOptions: Sendable, Equatable {
     var enablePunc: Bool = true
     var hotwords: [String] = []
     var boostingTableID: String?
+    /// ISO 639-1 language to recognize, for services whose setup has no
+    /// language field. nil keeps each service's default; the Mac never sets it.
+    var language: String?
     var contextHistoryLength: Int = 20
     var bypassProxy: Bool = false
     /// When set, ASR clients connect to this URL instead of their default endpoint.
@@ -27,6 +30,7 @@ struct ASRRequestOptions: Sendable, Equatable {
         lhs.enablePunc == rhs.enablePunc
             && lhs.hotwords == rhs.hotwords
             && lhs.boostingTableID == rhs.boostingTableID
+            && lhs.language == rhs.language
             && lhs.contextHistoryLength == rhs.contextHistoryLength
             && lhs.bypassProxy == rhs.bypassProxy
             && lhs.cloudProxyURL == rhs.cloudProxyURL

@@ -97,7 +97,9 @@ struct AzureASRConfig: ASRRecognitionModeConfigurable, Sendable {
         self.deployment = deployment.isEmpty ? Self.streamingModel : deployment
         let style = value("transcribeStyle")
         self.transcribeStyle = style == "verbatim" ? "verbatim" : Self.defaultTranscribeStyle
-        self.language = value("language")
+        // Detection is asked for by leaving the language out; "auto" is no code.
+        let language = value("language")
+        self.language = language.lowercased() == "auto" ? "" : language
     }
 
     func toCredentials() -> [String: String] {

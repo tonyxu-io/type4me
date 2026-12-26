@@ -366,9 +366,8 @@ struct VolcRecognitionSettingsSection: View, SettingsCardHelpers {
         settingsOptionRow(field, subtitle: subtitle, controlWidth: SettingsControlWidth.toggle) {
             Toggle("", isOn: isOn)
                 .labelsHidden()
-                .toggleStyle(.switch)
+                .toggleStyle(.tfSwitch)
                 .controlSize(.small)
-                .tint(TF.settingsInk)
                 .disabled(!isEnabled)
                 .accessibilityLabel(field)
         }
@@ -412,7 +411,7 @@ struct VolcRecognitionSettingsSection: View, SettingsCardHelpers {
                     step: Double(step)
                 )
                 .controlSize(.small)
-                .tint(TF.settingsInk)
+                .tint(TF.settingsSwitchOn)
                 .accessibilityLabel(label)
                 .accessibilityValue(format(value.wrappedValue))
 

@@ -7,16 +7,13 @@ struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var history: HistoryStore
     @ObservedObject private var updates = UpdateCheck.shared
-    @ObservedObject private var modes = ModeStore.shared
     @State private var query = ""
-    @State private var filter: DictationMode?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var filtered: [HistoryEntry] {
         history.entries.filter { entry in
-            (filter == nil || entry.mode == filter)
-                && (query.isEmpty || entry.finalText.localizedCaseInsensitiveContains(query)
-                    || entry.rawText.localizedCaseInsensitiveContains(query))
+            query.isEmpty || entry.finalText.localizedCaseInsensitiveContains(query)
+                || entry.rawText.localizedCaseInsensitiveContains(query)
         }
     }
 
@@ -103,16 +100,11 @@ struct HomeView: View {
             EmptyHistoryCard()
         } else {
             searchField
-            filterChips
             results
-                // A quick cross-fade between filters instead of rows
-                // sliding in from below.
-                .id(filter)
-                .transition(.opacity)
         }
     }
 
-    /// Every day's card, or a note when the search or filter matches nothing.
+    /// Every day's card, or a note when the search matches nothing.
     private var results: some View {
         VStack(alignment: .leading, spacing: 14) {
             if days.isEmpty {
@@ -164,38 +156,6 @@ struct HomeView: View {
         .background { Color.clear.glassEffect(.regular, in: Capsule()) }
     }
 
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    chip(L("全部", "All"), selected: filter == nil) { filter = nil }
-                    ForEach(DictationMode.allModes) { mode in
-                        chip(mode.title, selected: filter == mode) { filter = mode }
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-        }
-        .scrollClipDisabled()
-        // Run out through the page margin to the screen edge, but no
-        // further: iPhone Duo keeps its status bar and tabs past that edge.
-        .mask { Rectangle().padding(.horizontal, -16).padding(.vertical, -12) }
-    }
-
-    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.15)) { action() }
-        } label: {
-            Text(title)
-                .font(.system(size: 14, weight: selected ? .semibold : .medium))
-                .padding(.horizontal, 16)
-                .frame(height: 34)
-                .foregroundStyle(selected ? T4.background : T4.ink)
-                .glassEffect(selected ? .regular.tint(T4.ink).interactive() : .regular.interactive(), in: Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
     /// 今天, 昨天, then the date; the year only when it isn't this one.
     private func dayTitle(_ day: Date) -> String {
         let calendar = Calendar.current
@@ -220,8 +180,8 @@ struct EmptyHistoryCard: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(T4.ink)
             Text(L(
-                "在任意 App 里切到 Type4Me 键盘，按住麦克风说话，记录会出现在这里。",
-                "Switch to the Type4Me keyboard in any app and hold the mic to talk. What you say shows up here."
+                "在任意 App 里切到 Type4Me 键盘，轻点麦克风听写，记录会出现在这里。",
+                "Switch to the Type4Me keyboard in any app and tap the mic to dictate. What you say shows up here."
             ))
             .font(.system(size: 14))
             .foregroundStyle(T4.secondary)
@@ -252,8 +212,8 @@ struct ImportCard: View {
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(T4.ink)
                     Text(L(
-                        "扫码就能把识别服务、处理模型、模式和词汇一次同步过来。在 Mac 版侧边栏打开「手机版」，再用下面的按钮扫码。密钥只存在这台 iPhone 的钥匙串里。",
-                        "Scan once to bring over your speech service, text model, modes and vocabulary. Open Mobile in the Mac app's sidebar, then scan with the button below. Keys stay in this iPhone's Keychain."
+                        "扫码就能把识别服务、处理模型和词汇一次同步过来。在 Mac 版侧边栏打开「手机版」，再用下面的按钮扫码。密钥只存在这台 iPhone 的钥匙串里。",
+                        "Scan once to bring over your speech service, text model and vocabulary. Open Mobile in the Mac app's sidebar, then scan with the button below. Keys stay in this iPhone's Keychain."
                     ))
                         .font(.system(size: 13))
                         .foregroundStyle(T4.tertiary)
@@ -339,18 +299,6 @@ struct StatsCard: View {
 }
 
 extension DictationMode {
-    /// Same symbols as the Mac mode list.
-    var symbol: String {
-        switch kind {
-        case .intelliSense: return "sparkles"
-        case .quick: return "bolt"
-        case .formalWriting: return "wand.and.stars"
-        case .translation: return "character.book.closed"
-        case .agentMode: return "paperplane"
-        case .custom: return "slider.horizontal.3"
-        }
-    }
-
     /// One-line description, worded like the Mac built-in modes. Custom
     /// modes show the start of their prompt.
     var summary: String {
@@ -507,7 +455,7 @@ struct SessionStartedView: View {
                 .font(.system(size: 34, weight: .heavy))
                 .foregroundStyle(T4.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text(L("回去后按住键盘上的麦克风说话。", "Then hold the mic on the keyboard to talk."))
+            Text(L("回去后轻点键盘上的麦克风听写，长按说命令。", "Then tap the mic on the keyboard to dictate, or hold it for a command."))
                 .font(.system(size: 17))
                 .foregroundStyle(T4.secondary)
                 .padding(.top, 12)

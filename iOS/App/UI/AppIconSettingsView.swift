@@ -20,14 +20,14 @@ struct AppIconSettingsView: View {
                     }
                     .padding(.vertical, 8)
                 } header: {
-                    Text(group.title)
+                    Text(group.title).foregroundStyle(T4.secondary)
                 } footer: {
                     footer(for: group)
                 }
             }
         }
         .scrollContentBackground(.hidden)
-        .background(DottedCanvas())
+        .background(DottedCanvas(base: T4.formBackground))
         .navigationTitle(L("应用图标", "App Icon"))
         .navigationBarTitleDisplayMode(.inline)
         .disabled(!store.isSupported || pending != nil)

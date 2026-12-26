@@ -140,7 +140,7 @@ public struct LLMUsageAnalyticsView: View {
                 if let error = pricingSync.lastSyncError {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 11))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(TF.settingsAccentAmber)
                         .settingsTooltip(error)
                 }
                 if let lastSync = pricingSync.lastSyncDate {
@@ -497,7 +497,7 @@ public struct LLMUsageAnalyticsView: View {
                                     if row.failedCount > 0 {
                                         Text(String(format: L("%d 失败", "%d fail"), row.failedCount))
                                             .font(.system(size: 9))
-                                            .foregroundStyle(.red)
+                                            .foregroundStyle(TF.settingsAccentRed)
                                     }
                                 }
                                 .frame(width: 75, alignment: .trailing)
@@ -513,10 +513,10 @@ public struct LLMUsageAnalyticsView: View {
                                     if row.priceSource == .free {
                                         Text(L("免费", "Free"))
                                             .font(.system(size: 9, weight: .semibold))
-                                            .foregroundStyle(.green)
+                                            .foregroundStyle(TF.settingsAccentGreen)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
-                                            .background(Capsule().fill(Color.green.opacity(0.12)))
+                                            .background(Capsule().fill(TF.settingsAccentGreen.opacity(0.12)))
                                     } else if row.priceSource == .unknown {
                                         Text("—")
                                             .foregroundStyle(TF.settingsTextTertiary)
@@ -721,7 +721,7 @@ public struct LLMUsageAnalyticsView: View {
                                         Text(record.provider)
                                         if record.isEstimated {
                                             Text(L("[估算]", "[est]"))
-                                                .foregroundStyle(.orange)
+                                                .foregroundStyle(TF.settingsAccentAmber)
                                         }
                                     }
                                     .font(.system(size: 9))
@@ -741,7 +741,7 @@ public struct LLMUsageAnalyticsView: View {
                                     if rate.isFree {
                                         Text(L("免费", "Free"))
                                             .font(.system(size: 9, weight: .semibold))
-                                            .foregroundStyle(.green)
+                                            .foregroundStyle(TF.settingsAccentGreen)
                                     } else if rate.isUnknown {
                                         Text("—")
                                             .foregroundStyle(TF.settingsTextTertiary)
