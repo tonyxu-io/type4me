@@ -35,36 +35,48 @@ final class VoiceSession: ObservableObject {
     private var current: Run?
     private var lastStateWrite = Date.distantPast
     private var pendingStateWrite = false
+    /// The keyboard's own recording took the audio session while the app was
+    /// recognizing it.
+    private var interruptedByKeyboard = false
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     /// One dictation from start to delivered text.
+    @MainActor
     private final class Run {
         let requestID: UUID
         let mode: DictationMode
+        /// The keyboard's language when the mic was pressed.
+        let language: InputLanguage?
         let startedAt = Date()
         let historyID = UUID()
-        var chunks: AsyncStream<Data>.Continuation?
-        var client: (any SpeechRecognizer)?
-        /// False for services that upload the whole recording at the end.
-        var isStreaming = true
-        var transcript = ""
-        /// Set once the user let go and the client was told the audio ended.
-        var audioEnded = false
-        /// Whether the latest transcript is final; the Mac takes that as done
-        /// once the audio has ended.
-        var latestIsFinal = false
-        var completed = false
-        var asrError: String?
+        let speech: SpeechRun
         /// Intelli Sense: the field as the keyboard last saw it.
         var field: FieldContext?
         /// Set when this recording corrects a selection instead of dictating.
         var correction: CorrectionRequest?
-        var pumpTask: Task<Void, Never>?
-        var eventsTask: Task<Void, Never>?
+        /// The mic was held: the keyboard wants the words as they were said
+        /// and carries them out itself.
+        var isCommand = false
+        /// The keyboard records this one (experimental); false again once
+        /// the app's microphone has taken over.
+        var recordedByKeyboard = false
+        /// Set while audio from the keyboard is still expected.
+        var keyboardAudio: KeyboardAudio.Reader?
+        var lastKeyboardAudioAt = Date()
+        var keyboardAudioWatch: Task<Void, Never>?
+        /// Shown with the text when the recording was cut short.
+        var note: String?
         var maxDurationTask: Task<Void, Never>?
+        private(set) lazy var text = EarlyStart { [mode, language, field] raw, log in
+            await DictationText(snippets: VocabularyStore.shared.snippets, llm: ConfigStore.llm, log: log)
+                .process(raw, mode: mode, language: language, field: field)
+        }
 
-        init(requestID: UUID, mode: DictationMode) {
+        init(requestID: UUID, mode: DictationMode, language: InputLanguage?, speech: SpeechRun) {
+            self.speech = speech
             self.requestID = requestID
             self.mode = mode
+            self.language = language
         }
     }
 
@@ -75,23 +87,47 @@ final class VoiceSession: ObservableObject {
         DarwinNotifier.shared.observe(DarwinName.command) { [weak self] in
             self?.drainCommands()
         }
+        DarwinNotifier.shared.observe(DarwinName.audio) { [weak self] in
+            self?.receiveKeyboardAudio()
+        }
         keeper.onLog = { [weak log] in log?.add($0) }
         pip.onLog = { [weak log] in log?.add($0) }
         keeper.onInterruptionBegan = { [weak self] info in
             guard let self else { return }
+            if self.current?.recordedByKeyboard == true {
+                // This run doesn't use the app's microphone.
+                self.interruptedByKeyboard = true
+                self.log.add(L("键盘内录音期间音频会话被打断，识别继续", "Audio session interrupted during in-keyboard recording; recognition goes on"))
+                return
+            }
+            if self.current == nil, SharedSettings.keyboardRecording, self.backgroundTask == .invalid {
+                // Most likely the keyboard recording for itself. Stay awake a
+                // little, to be there if it needs help and to resume after.
+                self.backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
+                    MainActor.assumeIsolated { self?.endBackgroundTask() }
+                }
+            }
             let busy = MicrophoneBusy.reason(forInterruption: info)
             self.log.add(L("音频被打断（来电或其他 App 占用）", "Audio interrupted (a call or another app took over)"))
             self.cancelCurrent(reason: busy?.interruptedMessage ?? L("录音被系统打断", "Recording interrupted by the system"))
         }
         keeper.onInterruptionEnded = { [weak self] resumed in
             guard let self else { return }
+            if self.interruptedByKeyboard {
+                // Otherwise `recoverFromKeyboardRecording` tries again.
+                if resumed { self.interruptedByKeyboard = false }
+                self.log.add(L("键盘内录音期间的打断结束（恢复\(resumed ? "成功" : "失败")）", "Interruption during in-keyboard recording ended (\(resumed ? "resumed" : "not resumed"))"))
+                return
+            }
             self.log.add(resumed
                 ? L("打断结束，会话已恢复", "Interruption ended; session resumed")
                 : L("打断结束，会话没能恢复，需要重新开启", "Interruption ended, but the session couldn't resume and needs to be restarted"))
             if !resumed { self.endSession(reason: L("音频会话被系统收回", "The system took back the audio session")) }
+            if self.current == nil { self.endBackgroundTask() }
         }
         // Commands sent while the app was not running are stale.
         _ = DictationChannel.drainCommands()
+        KeyboardAudio.removeAll()
         publishState()
     }
 
@@ -168,6 +204,7 @@ final class VoiceSession: ObservableObject {
 
     /// Dictation is over: give the microphone back so the indicator goes off.
     private func releaseMicrophoneIfUnneeded() {
+        if current == nil { recoverFromKeyboardRecording() }
         guard current == nil, microphone.isRunning else { return }
         microphone.stopEngine()
         log.add(L("麦克风已关闭", "Microphone closed"))
@@ -177,15 +214,11 @@ final class VoiceSession: ObservableObject {
     // MARK: - Commands
 
     private func drainCommands() {
-        for command in DictationChannel.drainCommands() {
-            // Ignore anything that sat in the queue for long; the user has
-            // moved on and acting on it now would surprise them.
+        let drained = DictationChannel.drainCommands()
+        if let summary = drained.expiredSummary() { log.add(summary) }
+        for command in drained.commands {
             let age = Date().timeIntervalSince(command.sentAt)
-            guard age < 20 else {
-                log.add(L("丢弃过期的键盘指令 \(command.kind.rawValue)（\(Int(age))s 前）", "Dropped a stale keyboard command \(command.kind.rawValue) (\(Int(age))s old)"))
-                continue
-            }
-            if command.kind == .start || command.kind == .stop || command.kind == .cancel {
+            if command.kind == .start || command.kind == .stop || command.kind == .cancel || command.kind == .takeOver || command.kind == .command {
                 let id = command.requestID.map { String($0.uuidString.prefix(8)) } ?? "-"
                 log.add(L(
                     "收到键盘指令 \(command.kind.rawValue) \(id)（延迟 \(Int(age * 1000)) ms，当前\(status)）",
@@ -203,21 +236,32 @@ final class VoiceSession: ObservableObject {
             publishState(force: true)
         case .start:
             guard let requestID = command.requestID else { return }
-            startDictation(requestID: requestID, mode: command.mode ?? .quick)
-            if current?.requestID == requestID {
-                current?.field = command.field
-                current?.correction = command.correction
+            startDictation(requestID: requestID, mode: command.mode ?? .quick, language: command.language, recordedByKeyboard: command.audioFromKeyboard ?? false, replaysAudio: command.replaysAudio ?? false)
+            if let current, current.requestID == requestID {
+                current.field = command.field
+                current.correction = command.correction
+                current.isCommand = command.isCommand ?? false
+                warmUpTextModel(for: current)
             }
+        case .command:
+            guard let current, current.requestID == command.requestID else { return }
+            current.isCommand = true
+            current.correction = nil
+            current.field = nil
         case .stop:
             guard let current, current.requestID == command.requestID else { return }
             if let field = command.field { current.field = field }
-            finishDictation(current)
+            finishDictation(current, includeSpeechTail: true)
         case .cancel:
             guard current?.requestID == command.requestID else { return }
             cancelCurrent(reason: nil)
+        case .takeOver:
+            guard let current, current.requestID == command.requestID else { return }
+            takeOver(current)
         case .delivered:
             if let id = command.requestID, let run = deliveredRuns[id] {
-                history.update(id: run, delivery: command.delivery == .copied ? .copied : .inserted)
+                // What is still pending is reported through the inbox later.
+                history.update(id: run, delivery: (command.delivery ?? .inserted).outcome)
                 deliveredRuns[id] = nil
             }
         case .rememberHotword:
@@ -234,21 +278,22 @@ final class VoiceSession: ObservableObject {
 
     // MARK: - Dictation
 
-    private func startDictation(requestID: UUID, mode: DictationMode) {
+    private func startDictation(requestID: UUID, mode: DictationMode, language: InputLanguage?, recordedByKeyboard: Bool, replaysAudio: Bool) {
         guard status != .off else {
             fail(requestID: requestID, mode: mode, message: L("语音会话没有开启", "The voice session isn't on"), needsForeground: true)
             return
         }
         guard let endpoint = ConfigStore.asr,
               let entry = PhoneASR.entry(for: endpoint.provider),
-              let config = PhoneASR.config(for: endpoint)
+              let config = PhoneASR.config(for: endpoint, language: language)
         else {
-            fail(requestID: requestID, mode: mode, message: L("先在 Type4Me 里导入识别服务配置", "Import a speech service in Type4Me first"), needsForeground: true)
+            fail(requestID: requestID, mode: mode, message: L("先在 \(Brand.name) 里导入识别服务配置", "Import a speech service in \(Brand.name) first"), needsForeground: true)
             return
         }
         if current != nil { cancelCurrent(reason: nil) }
 
-        if !microphone.isRunning {
+        if !recordedByKeyboard, interruptedByKeyboard, keeper.resume() { interruptedByKeyboard = false }
+        if !recordedByKeyboard, !microphone.isRunning {
             let inBackground = UIApplication.shared.applicationState != .active
             let where_ = inBackground ? L("后台", "background") : L("前台", "foreground")
             let pipState = pip.isActive ? L("开着", "on") : L("没开", "off")
@@ -277,7 +322,7 @@ final class VoiceSession: ObservableObject {
                     log.add(L("麦克风被占用：\(busy.message)", "Microphone busy: \(busy.message)"))
                     message = busy.message
                 } else if inBackground {
-                    message = L("系统没让 Type4Me 在后台开麦克风，原因见诊断记录", "iOS didn't let Type4Me use the mic in the background. See Diagnostics.")
+                    message = L("系统没让 \(Brand.name) 在后台开麦克风，原因见诊断记录", "iOS didn't let \(Brand.name) use the mic in the background. See Diagnostics.")
                 } else {
                     message = L("麦克风没能开启，原因见诊断记录", "The mic didn't start. See Diagnostics.")
                 }
@@ -286,39 +331,50 @@ final class VoiceSession: ObservableObject {
             }
         }
 
-        let run = Run(requestID: requestID, mode: mode)
+        let variant = entry.variant(for: config)
+        let speech = SpeechRun(service: variant.speechService, replaysAudio: replaysAudio)
+        let run = Run(requestID: requestID, mode: mode, language: language, speech: speech)
+        // The text model takes the longest, so it doesn't wait for the last
+        // word from the speech service.
+        speech.onLikelyEnd = { [weak run] raw in
+            guard let run, !run.isCommand, run.correction == nil, run.mode.usesLLM, ConfigStore.llm != nil else { return }
+            run.text.begin(raw)
+        }
         current = run
         status = .recording
         liveText = ""
         touch()
         state.phase = .recording
         state.requestID = requestID
+        state.isStreaming = variant.isStreaming
         state.mode = mode
         state.liveText = ""
         state.finalText = nil
+        state.spokenText = nil
         state.correction = nil
         state.errorMessage = nil
         state.needsForeground = false
         state.level = 0
         publishState(force: true)
 
-        let (stream, continuation) = AsyncStream<Data>.makeStream()
-        run.chunks = continuation
-        microphone.beginForwarding(
-            onChunk: { data in continuation.yield(data) },
-            onLevel: { [weak self] level in
-                Task { @MainActor in self?.updateLevel(level, for: requestID) }
-            }
-        )
+        if recordedByKeyboard {
+            expectKeyboardAudio(for: run)
+        } else {
+            forwardMicrophone(to: speech, requestID: requestID)
+        }
 
-        let variant = entry.variant(for: config)
-        let client = variant.createClient()
-        var options = PhoneASR.requestOptions(for: endpoint)
-        options.hotwords = VocabularyStore.shared.hotwords
-        run.client = client
-        run.isStreaming = variant.isStreaming
+        var options = PhoneASR.requestOptions(for: endpoint, language: language)
+        options.hotwords = VocabularyStore.shared.hotwordsInUse
+        speech.log = { [log] in log.add($0) }
+        speech.onText = { [weak self, weak run] text in
+            guard let self, let run, self.current === run else { return }
+            self.liveText = text
+            self.state.liveText = text
+            self.publishState()
+        }
+        speech.start(config: config, options: options)
         if !variant.isStreaming {
-            liveText = L("录音中 · 松手后识别", "Recording · text when you let go")
+            liveText = L("录音中 · 点完成后识别", "Recording · text when you tap Done")
             state.liveText = liveText
         }
         if let limit = variant.maxRecordingDuration?(config) {
@@ -333,202 +389,240 @@ final class VoiceSession: ObservableObject {
                 self.finishDictation(run)
             }
         }
-        run.pumpTask = Task { [weak self] in
-            do {
-                try await client.connect(config: config, options: options)
-                let events = await client.events
-                await MainActor.run {
-                    self?.consume(events, run: run)
+    }
+
+    private func warmUpTextModel(for run: Run) {
+        guard !run.isCommand else { return }
+        TextModelWarmUp.shared.prepare(ConfigStore.llm, for: run.mode, isCorrection: run.correction != nil)
+    }
+
+    private func forwardMicrophone(to speech: SpeechRun, requestID: UUID) {
+        microphone.beginForwarding(
+            onChunk: { data in speech.send(data) },
+            onLevel: { [weak self] level in
+                Task { @MainActor in self?.updateLevel(level, for: requestID) }
+            }
+        )
+    }
+
+    // MARK: - Audio from the keyboard (experimental)
+
+    /// Longer than the keyboard needs to notice a failure and ask for
+    /// `takeOver`, so only a keyboard that is gone runs into it.
+    private static let keyboardAudioLimit: TimeInterval = 8
+
+    private func expectKeyboardAudio(for run: Run) {
+        run.recordedByKeyboard = true
+        run.keyboardAudio = KeyboardAudio.Reader(requestID: run.requestID)
+        run.lastKeyboardAudioAt = Date()
+        log.add(L("键盘内录音，App 只识别", "Recorded in the keyboard; the app only recognizes"))
+        // The keyboard's recording may interrupt the silent output that
+        // keeps the app running.
+        if backgroundTask == .invalid {
+            backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
+                MainActor.assumeIsolated { self?.endBackgroundTask() }
+            }
+        }
+        run.keyboardAudioWatch = Task { [weak self, weak run] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self, let run, self.current === run, run.keyboardAudio != nil else { return }
+                self.receiveKeyboardAudio()
+                // Left until the background time is nearly up, so as not to
+                // disturb a recording that works.
+                if self.interruptedByKeyboard, UIApplication.shared.backgroundTimeRemaining < 10, self.keeper.resume() {
+                    self.interruptedByKeyboard = false
+                    self.log.add(L("后台时间将尽，已恢复静音输出", "Background time nearly up; silent output resumed"))
                 }
-                // Chunks recorded while connecting are buffered by the stream.
-                for await chunk in stream {
-                    try? await client.sendAudio(chunk)
-                }
-                // Batch services upload and transcribe here.
-                try await client.endAudio()
-                await MainActor.run { run.audioEnded = true }
-            } catch {
-                await MainActor.run {
-                    run.audioEnded = true
-                    if run.asrError == nil {
-                        run.asrError = L("识别服务出错：\(error.localizedDescription)", "The speech service failed: \(error.localizedDescription)")
-                    }
-                }
+                guard Date().timeIntervalSince(run.lastKeyboardAudioAt) > Self.keyboardAudioLimit else { continue }
+                self.log.add(L("键盘不再送来录音，已取消", "The keyboard stopped sending audio; cancelled"))
+                self.cancelCurrent(reason: L("键盘录音中断", "The keyboard's recording was cut off"))
+                return
             }
         }
     }
 
-    private func consume(_ events: AsyncStream<RecognitionEvent>, run: Run) {
-        run.eventsTask = Task { [weak self] in
-            for await event in events {
-                guard let self else { return }
-                switch event {
-                case .transcript(let transcript):
-                    let text = transcript.displayText
-                    guard !ASRRecognitionMode.isBatchRecordingPlaceholder(text) else {
-                        break
-                    }
-                    // Blank interim frames would flash the live text empty; a final
-                    // empty batch result clears any earlier provisional text.
-                    if !text.isEmpty || (!run.isStreaming && transcript.isFinal) {
-                        run.transcript = text
-                    }
-                    run.latestIsFinal = transcript.isFinal
-                    if self.current === run, !text.isEmpty {
-                        self.liveText = text
-                        self.state.liveText = text
-                        self.publishState()
-                    }
-                case .error(let error):
-                    run.asrError = error.localizedDescription
-                case .completed:
-                    run.completed = true
-                case .ready, .sessionReady:
+    private func receiveKeyboardAudio() {
+        guard let run = current, run.keyboardAudio != nil else { return }
+        var latest: Data?
+        run.keyboardAudio?.drain { pcm in
+            run.speech.send(pcm)
+            latest = pcm
+        }
+        guard let latest else { return }
+        run.lastKeyboardAudioAt = Date()
+        updateLevel(KeyboardAudio.level(of: latest), for: run.requestID)
+    }
+
+    /// Reads what is left and stops expecting more. Returns how many chunks
+    /// the keyboard sent in all.
+    @discardableResult
+    private func closeKeyboardAudio(_ run: Run) -> Int {
+        guard run.keyboardAudio != nil else { return 0 }
+        receiveKeyboardAudio()
+        let count = run.keyboardAudio?.count ?? 0
+        run.keyboardAudioWatch?.cancel()
+        run.keyboardAudioWatch = nil
+        run.keyboardAudio?.remove()
+        run.keyboardAudio = nil
+        log.add(L("键盘内录音结束，收到 \(count) 段", "In-keyboard recording ended, \(count) chunks received"))
+        return count
+    }
+
+    /// The keyboard's recording broke off: carry the same run on with the
+    /// app's microphone. WebKit may take a moment to let go of the audio
+    /// session, hence the retries.
+    private func takeOver(_ run: Run) {
+        guard status == .recording, run.keyboardAudio != nil else { return }
+        let received = closeKeyboardAudio(run)
+        Task { [weak self] in
+            for attempt in 1...4 {
+                guard let self, self.current === run, self.status == .recording else { return }
+                if self.interruptedByKeyboard, self.keeper.resume() { self.interruptedByKeyboard = false }
+                do {
+                    try self.microphone.startEngine()
+                    run.recordedByKeyboard = false
+                    self.interruptedByKeyboard = false
+                    self.forwardMicrophone(to: run.speech, requestID: run.requestID)
+                    self.log.add(L(
+                        "已接替键盘录音（第 \(attempt) 次，\(self.microphone.lastStartNotes)）",
+                        "Took over from the keyboard (attempt \(attempt), \(self.microphone.lastStartNotes))"
+                    ))
+                    return
+                } catch {
+                    self.log.add(L(
+                        "接替键盘录音失败（第 \(attempt) 次）：\(self.microphone.lastStartNotes)；\(self.keeper.diagnostics)",
+                        "Couldn't take over from the keyboard (attempt \(attempt)): \(self.microphone.lastStartNotes); \(self.keeper.diagnostics)"
+                    ))
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            guard let self, self.current === run, self.status == .recording else { return }
+            if received > 0 {
+                run.note = L("录音中断，只识别了前面的内容", "Recording was cut off, so only the first part was used")
+                self.finishDictation(run)
+            } else {
+                let inForeground = UIApplication.shared.applicationState == .active
+                let busy = MicrophoneBusy.reason(for: self.microphone.lastStartErrors, inForeground: inForeground) ?? self.keeper.busyInterruption
+                self.cancelCurrent(reason: busy?.message
+                    ?? L("键盘和 App 都没能打开麦克风，原因见诊断记录", "Neither the keyboard nor the app could open the mic. See Diagnostics."))
+            }
+        }
+    }
+
+    /// Gets the silent output going again once WebKit has let go of the
+    /// audio session; without it iOS would suspend the app.
+    private func recoverFromKeyboardRecording() {
+        guard interruptedByKeyboard || backgroundTask != .invalid else { return }
+        Task { [weak self] in
+            for _ in 0..<10 {
+                guard let self, self.interruptedByKeyboard, self.status != .off, self.current == nil else { break }
+                if self.keeper.resume() {
+                    self.interruptedByKeyboard = false
+                    self.log.add(L("键盘内录音后会话已恢复", "Session resumed after in-keyboard recording"))
                     break
                 }
+                try? await Task.sleep(for: .milliseconds(300))
             }
-            run.completed = true
+            // The next run does this again when it ends.
+            guard let self, self.current == nil else { return }
+            if self.interruptedByKeyboard {
+                self.interruptedByKeyboard = false
+                if self.status != .off { self.endSession(reason: L("音频会话被系统收回", "The system took back the audio session")) }
+            }
+            self.endBackgroundTask()
         }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
     }
 
     private func updateLevel(_ level: Float, for requestID: UUID) {
-        guard current?.requestID == requestID else { return }
+        guard current?.requestID == requestID, status == .recording else { return }
         state.level = level
         meter.current = level
         publishState()
     }
 
-    private func finishDictation(_ run: Run) {
+    private func finishDictation(_ run: Run, includeSpeechTail: Bool = false) {
         guard current === run, status == .recording else { return }
         run.maxDurationTask?.cancel()
         run.maxDurationTask = nil
-        let tail = microphone.endForwarding()
-        if !tail.isEmpty { run.chunks?.yield(tail) }
-        run.chunks?.finish()
-        run.chunks = nil
+        let stoppedAt = Date()
+        closeKeyboardAudio(run)
+        // Only a user stop can wait for the last word, never a service limit.
+        let waitForTail = includeSpeechTail && microphone.isSpeaking
+        if !waitForTail { endForwarding(to: run) }
         status = .processing
         state.phase = .processing
         state.level = 0
         meter.current = 0
         publishState(force: true)
+        warmUpTextModel(for: run)
 
         Task { [weak self] in
-            // Same budget as the Mac: streaming services get a few seconds to
-            // send the final hypothesis after the last packet; batch services
-            // upload the whole recording inside endAudio.
-            let upload = Date().addingTimeInterval(run.isStreaming ? 3 : BatchASRHTTP.requestTimeout + 5)
-            while !run.audioEnded, run.asrError == nil, !run.completed, Date() < upload {
-                try? await Task.sleep(for: .milliseconds(40))
-            }
-            let final = Date().addingTimeInterval(run.isStreaming ? 2 : 5)
-            while !run.latestIsFinal, !run.completed, run.asrError == nil, Date() < final {
-                try? await Task.sleep(for: .milliseconds(40))
-            }
-            await self?.complete(run)
+            // The last word is often still being said when Done is tapped,
+            // and what the input holds back comes in after it.
+            if waitForTail { try? await Task.sleep(for: MicrophoneCapture.tail) }
+            guard let self, self.current === run else { return }
+            if waitForTail { self.endForwarding(to: run) }
+            let heard = await run.speech.finish()
+            if heard.error != nil { run.text.cancel() }
+            await self.complete(run, heard: heard, stoppedAt: stoppedAt)
         }
     }
 
-    private func complete(_ run: Run) async {
+    private func endForwarding(to run: Run) {
+        let tail = microphone.endForwarding()
+        if !tail.isEmpty { run.speech.send(tail) }
+    }
+
+    private func complete(_ run: Run, heard: SpeechRun.Outcome, stoppedAt: Date) async {
         guard current === run else { return }
-        await run.client?.disconnect()
-        let effectiveTranscript = (!run.isStreaming && !run.latestIsFinal) ? "" : run.transcript
-        let raw = effectiveTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = heard.text
+        let heardAt = Date()
 
         if raw.isEmpty {
-            let message = run.asrError ?? L("没有听到内容", "Didn't hear anything")
+            let message = heard.error ?? L("没有听到内容", "Didn't hear anything")
             log.add(L("识别结束：\(message)", "Recognition ended: \(message)"))
             finish(run, text: nil, raw: raw, error: message)
             return
         }
 
+        if run.isCommand {
+            finish(run, text: raw, raw: raw, error: run.note)
+            return
+        }
+
         if let correction = run.correction {
-            let result = await CorrectionRunner.run(spoken: raw, request: correction, log: log)
+            let result = await CorrectionRunner.run(
+                spoken: raw, request: correction, llm: ConfigStore.llm,
+                log: { [log] in log.add($0) }
+            )
             guard current === run else { return }
             switch result {
             case .replace(var outcome):
-                outcome.isHotword = VocabularyStore.shared.containsHotword(outcome.replacement)
+                outcome.isHotword = VocabularyStore.shared.isInUse(outcome.replacement)
                 finishCorrection(run, outcome: outcome, error: nil)
             case .failed(let message): finishCorrection(run, outcome: nil, error: message)
             }
             return
         }
 
-        // Snippets run before the mode, as on the Mac, so a model sees the
-        // corrected words.
-        let input = VocabularyStore.shared.apply(to: raw)
-        var output = input
-        var note: String?
-        let definition = run.mode.definition
-        // The Mac's short-text skip: below the mode's threshold the words go
-        // out as recognized, without a round trip to the text model.
-        let threshold = definition?.shortTextExemption ?? 0
-        let skipsLLM = run.mode.usesLLM && threshold > 0
-            && input.trimmingCharacters(in: .whitespacesAndNewlines).count < threshold
-        if skipsLLM {
-            log.add(L("少于 \(threshold) 字，跳过\(run.mode.title)", "Under \(threshold) characters, so \(run.mode.title) was skipped"))
-        }
-        if run.mode.usesLLM, !skipsLLM {
-            let intelliSense = run.mode.kind == .intelliSense
-                ? PhoneIntelliSense.request(text: input, field: run.field)
-                : nil
-            if let endpoint = ConfigStore.llm, let config = LLMEndpointConfig(endpoint: endpoint),
-               let request = intelliSense?.prompt ?? ModePrompts.request(for: run.mode, text: input) {
-                let started = Date()
-                do {
-                    let client = ChatClient(config: config)
-                    output = try await client.complete(system: request.system, user: request.user)
-                    if let intelliSense {
-                        let checked = PhoneIntelliSense.check(output, input: input, request: intelliSense)
-                        output = checked.text
-                        if let rejection = checked.rejection {
-                            log.add(L("智能感知结果没通过检查（\(rejection)），已用原文", "Intelli Sense output didn't pass the check (\(rejection)), so your words were used"))
-                        }
-                        log.add(L("智能感知场景：\(intelliSense.summary)", "Intelli Sense scene: \(intelliSense.summary)"))
-                    }
-                    if run.mode.kind == .translation {
-                        let checked = try await checkTranslation(output, raw: input, mode: run.mode, client: client)
-                        output = checked.text
-                        note = checked.note
-                    }
-                    log.add(L("\(run.mode.title) 完成，用时 \(Int(Date().timeIntervalSince(started) * 1000)) ms", "\(run.mode.title) finished in \(Int(Date().timeIntervalSince(started) * 1000)) ms"))
-                } catch {
-                    note = L("处理失败，已用原文", "Processing failed, so your original words were used")
-                    log.add(L("\(run.mode.title) 失败：\(error.localizedDescription)", "\(run.mode.title) failed: \(error.localizedDescription)"))
-                }
-            } else {
-                note = L("没有配置处理模型，已用原文", "No text model is set up, so your original words were used")
-            }
-        }
+        let result = await run.text.finish(raw) { [log] in log.add($0) }
         guard current === run else { return }
-        finish(run, text: TextOutputSettings.format(output, mode: definition), raw: raw, error: note)
+        log.add(DictationTiming(stoppedAt: stoppedAt, heardAt: heardAt).summary())
+        let partial = heard.error != nil ? L("识别中断，可能不完整", "Recognition broke off, so this may be incomplete") : nil
+        finish(run, text: result.text, spoken: result.spoken, raw: raw, error: partial ?? result.note ?? run.note)
     }
 
-    /// The Mac's rule: a reply confidently in the wrong language gets one
-    /// retry with a stricter prompt; a second miss, or an unsafe reply, falls
-    /// back to the original words instead of inserting it.
-    private func checkTranslation(_ output: String, raw: String, mode: DictationMode, client: ChatClient) async throws -> (text: String, note: String?) {
-        let target = ModePrompts.translationTarget(of: mode)
-        let validator = TranslationOutputValidator.production
-        var candidate = output
-        var attempt = TranslationValidationAttempt.initial
-        while true {
-            switch TranslationValidationPolicy.action(for: validator.validate(candidate, target: target), attempt: attempt) {
-            case .accept:
-                return (candidate, nil)
-            case .retry:
-                log.add(L("翻译结果不是\(target.displayName)，重试一次", "The translation wasn't in \(target.displayName); retrying once"))
-                let retry = ModePrompts.translationRetry(for: mode, text: raw)
-                candidate = try await client.complete(system: retry.system, user: retry.user)
-                attempt = .retry
-            case .reject:
-                log.add(L("翻译结果没通过检查（目标\(target.displayName)）", "The translation didn't pass the check (target \(target.displayName))"))
-                return (raw, L("翻译结果不是\(target.displayName)，已用原文", "The translation wasn't in \(target.displayName), so your original words were used"))
-            }
-        }
-    }
-
-    private func finish(_ run: Run, text: String?, raw: String, error: String?) {
-        if let text {
+    private func finish(_ run: Run, text: String?, spoken: String? = nil, raw: String, error: String?) {
+        // A command isn't text that was written, and what comes of it is only
+        // known in the keyboard.
+        if let text, !run.isCommand {
             history.add(HistoryEntry(
                 id: run.historyID, mode: run.mode, rawText: raw, finalText: text,
                 delivered: .inserted, note: error
@@ -537,6 +631,8 @@ final class VoiceSession: ObservableObject {
         }
         state.phase = text == nil ? .failed : .done
         state.finalText = text
+        state.spokenText = spoken
+        state.historyID = text == nil || run.isCommand ? nil : run.historyID
         state.errorMessage = error
         state.liveText = ""
         publishState(force: true)
@@ -551,6 +647,8 @@ final class VoiceSession: ObservableObject {
     private func finishCorrection(_ run: Run, outcome: CorrectionOutcome?, error: String?) {
         state.phase = outcome == nil ? .failed : .done
         state.finalText = nil
+        state.spokenText = nil
+        state.historyID = nil
         state.correction = outcome
         state.errorMessage = error
         state.liveText = ""
@@ -569,23 +667,24 @@ final class VoiceSession: ObservableObject {
         state.errorMessage = message
         state.needsForeground = needsForeground
         state.finalText = nil
+        state.spokenText = nil
         state.correction = nil
         publishState(force: true)
     }
 
     private func cancelCurrent(reason: String?) {
         guard let run = current else { return }
+        closeKeyboardAudio(run)
         _ = microphone.endForwarding()
         run.maxDurationTask?.cancel()
         run.maxDurationTask = nil
-        run.chunks?.finish()
-        run.pumpTask?.cancel()
-        run.eventsTask?.cancel()
-        if let client = run.client { Task { await client.disconnect() } }
+        run.speech.cancel()
+        run.text.cancel()
         current = nil
         status = keeper.isActive ? .idle : .off
         liveText = ""
         state.phase = reason == nil ? .idle : .failed
+        state.spokenText = nil
         state.errorMessage = reason
         state.liveText = ""
         state.level = 0

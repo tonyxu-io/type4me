@@ -13,6 +13,7 @@ final class AudioSessionKeeper {
     private var player = AVAudioPlayerNode()
     private var isGraphReady = false
     private(set) var isActive = false
+    private var otherAudio = OtherAudio()
     /// A call or another app that took the session and hasn't given it back.
     /// The microphone can't open while it lasts.
     private(set) var busyInterruption: MicrophoneBusy?
@@ -51,10 +52,24 @@ final class AudioSessionKeeper {
         // iOS mutes haptics while the mic records, which would swallow the
         // keyboard's tap when a held finger crosses into cancel or lock.
         try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+        otherAudio.willStart(isPlaying: session.isOtherAudioPlaying)
         try session.setActive(true)
         try startSilence()
+        otherAudio.isRunning(isPlaying: session.isOtherAudioPlaying)
+        otherAudio.didStop()
         isActive = true
         logger.info("voice session activated")
+    }
+
+    // MARK: - Other apps' playback
+
+    func microphoneWillOpen() {
+        otherAudio.willStart(isPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying)
+    }
+
+    func microphoneWillClose() {
+        otherAudio.isRunning(isPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying)
+        otherAudio.didStop()
     }
 
     // MARK: - Microphone on the running engine
@@ -127,10 +142,24 @@ final class AudioSessionKeeper {
         )
     }
 
+    /// Takes the session back after something else interrupted it.
+    func resume() -> Bool {
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            try startSilence()
+            busyInterruption = nil
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func deactivate() {
         player.stop()
         engine.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        let session = AVAudioSession.sharedInstance()
+        let resumesOthers = otherAudio.shouldResume(isPlaying: session.isOtherAudioPlaying)
+        try? session.setActive(false, options: resumesOthers ? .notifyOthersOnDeactivation : [])
         isActive = false
         logger.info("voice session deactivated")
     }

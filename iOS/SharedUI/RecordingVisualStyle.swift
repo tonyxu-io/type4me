@@ -1,7 +1,7 @@
 import Foundation
 
-/// The Mac app's recording visual presets. The iPhone ships only the default
-/// (`siri`) for now, but keeps the same raw values so the shared
+/// The Mac app's recording visual presets. The iPhone ships only `blueDrop`,
+/// in its one accent, for now, but keeps the same raw values so the shared
 /// `OrbPreset.swift` compiles unchanged and a later setting can sync with Mac.
 enum RecordingVisualStyle: String, CaseIterable {
     case siri

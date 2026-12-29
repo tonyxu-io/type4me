@@ -5,8 +5,9 @@ import Type4MeTransferCore
 /// The speech services and the text models, synced from the Mac or entered on
 /// the iPhone. One of each is active; the others are kept so Settings can
 /// switch between them without typing keys again. Secrets live in this
-/// device's Keychain only; the keyboard never needs them because all network
-/// calls run in the app.
+/// device's Keychain, where the keyboard can't read them. While the keyboard
+/// dictates by itself, `KeyboardSetupMirror` gives it a copy of the active
+/// ones. iCloud Sync takes them to the user's other iPhones, sealed.
 enum ConfigStore {
     enum Kind: String {
         case asr, llm
@@ -72,7 +73,7 @@ enum ConfigStore {
     }
 
     private static func saveProfiles(_ endpoints: [Type4MeTransferPayload.Endpoint], active: String?, kind: Kind) throws {
-        for endpoint in endpoints { upsertProfile(endpoint, kind: kind) }
+        for endpoint in endpoints { try upsertProfile(endpoint, kind: kind) }
         if let first = endpoints.first(where: { $0.provider == active }) ?? endpoints.first {
             try saveEndpoint(first, account: kind.rawValue)
         }
@@ -80,8 +81,8 @@ enum ConfigStore {
 
     /// Saves one service entered in Settings, leaving the other kind alone.
     static func save(_ endpoint: Type4MeTransferPayload.Endpoint, as kind: Kind) throws {
+        try upsertProfile(endpoint, kind: kind)
         try saveEndpoint(endpoint, account: kind.rawValue)
-        upsertProfile(endpoint, kind: kind)
         var meta = self.meta ?? ImportMeta(sourceName: nil, importedAt: Date())
         meta.editedAt = Date()
         UserDefaults.standard.set(try JSONEncoder().encode(meta), forKey: metaKey)
@@ -89,8 +90,8 @@ enum ConfigStore {
     }
 
     static func remove(_ kind: Kind) {
-        if let active = active(kind) {
-            let rest = profiles(kind).filter { $0.provider != active.provider }
+        if let active = active(kind), let profiles = try? readProfiles(kind) {
+            let rest = profiles.filter { $0.provider != active.provider }
             try? saveData(JSONEncoder().encode(rest), account: kind.profilesAccount)
         }
         SecItemDelete(query(account: kind.rawValue) as CFDictionary)
@@ -102,22 +103,44 @@ enum ConfigStore {
     static var llm: Type4MeTransferPayload.Endpoint? { active(.llm) }
 
     static func active(_ kind: Kind) -> Type4MeTransferPayload.Endpoint? {
-        loadEndpoint(account: kind.rawValue)
+        (try? read(kind)) ?? nil
+    }
+
+    /// nil when there is none. Throws when that can't be told, as before the
+    /// first unlock after a restart.
+    static func read(_ kind: Kind) throws -> Type4MeTransferPayload.Endpoint? {
+        var request = query(account: kind.rawValue)
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+        return try JSONDecoder().decode(Type4MeTransferPayload.Endpoint.self, from: data)
     }
 
     // MARK: - Profiles
 
     /// Every service of a kind kept on this iPhone, one per provider.
     static func profiles(_ kind: Kind) -> [Type4MeTransferPayload.Endpoint] {
+        (try? readProfiles(kind)) ?? active(kind).map { [$0] } ?? []
+    }
+
+    /// Throws when they can't be read, as saving then would lose them.
+    static func readProfiles(_ kind: Kind) throws -> [Type4MeTransferPayload.Endpoint] {
         var request = query(account: kind.profilesAccount)
         request[kSecReturnData as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
-        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data,
-              let profiles = try? JSONDecoder().decode([Type4MeTransferPayload.Endpoint].self, from: data)
-        else { return active(kind).map { [$0] } ?? [] }
-        return profiles
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        // From before there were several.
+        if status == errSecItemNotFound { return try read(kind).map { [$0] } ?? [] }
+        guard status == errSecSuccess, let data = result as? Data else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+        return try JSONDecoder().decode([Type4MeTransferPayload.Endpoint].self, from: data)
     }
 
     static var llmProfiles: [Type4MeTransferPayload.Endpoint] { profiles(.llm) }
@@ -126,10 +149,44 @@ enum ConfigStore {
         profiles(kind).first { $0.provider == provider }
     }
 
-    private static func upsertProfile(_ endpoint: Type4MeTransferPayload.Endpoint, kind: Kind) {
-        var profiles = profiles(kind).filter { $0.provider != endpoint.provider }
+    private static func upsertProfile(_ endpoint: Type4MeTransferPayload.Endpoint, kind: Kind) throws {
+        var profiles = try readProfiles(kind).filter { $0.provider != endpoint.provider }
         profiles.append(endpoint)
-        try? saveData(JSONEncoder().encode(profiles), account: kind.profilesAccount)
+        try saveData(JSONEncoder().encode(profiles), account: kind.profilesAccount)
+    }
+
+    // MARK: - iCloud Sync
+
+    static func syncedServices() throws -> [SyncService] {
+        try [Kind.asr, .llm].flatMap { kind in try readProfiles(kind).map { SyncService(kind: kind.rawValue, endpoint: $0) } }
+    }
+
+    /// Takes over the services the user's iPhones agree on. The active one goes
+    /// with its profile, and changes with it.
+    static func replaceServices(_ services: [SyncService]) throws {
+        for kind in [Kind.asr, .llm] {
+            let profiles = services.filter { $0.kind == kind.rawValue }.map(\.endpoint)
+            let active = try read(kind)
+            try saveData(JSONEncoder().encode(profiles), account: kind.profilesAccount)
+            guard let active else { continue }
+            if let current = profiles.first(where: { $0.provider == active.provider }) {
+                if current != active { try saveEndpoint(current, account: kind.rawValue) }
+            } else {
+                SecItemDelete(query(account: kind.rawValue) as CFDictionary)
+            }
+        }
+    }
+
+    /// The provider in use, or empty.
+    static func activeProvider(_ kind: Kind) throws -> String { try read(kind)?.provider ?? "" }
+
+    /// Leaves it as it is when that service isn't here.
+    static func activate(_ provider: String, _ kind: Kind) throws {
+        guard !provider.isEmpty else {
+            SecItemDelete(query(account: kind.rawValue) as CFDictionary)
+            return
+        }
+        if let profile = try readProfiles(kind).first(where: { $0.provider == provider }) { try saveEndpoint(profile, account: kind.rawValue) }
     }
 
     static var meta: ImportMeta? {
@@ -146,10 +203,13 @@ enum ConfigStore {
     }
 
     /// Mirrors "is anything configured" into the App Group so the keyboard
-    /// can grey out modes that need the text model.
+    /// can grey out modes that need the text model, and brings the
+    /// keyboard's copy of the services up to date.
     static func refreshSharedFlags() {
-        SharedSettings.asrConfigured = asr.flatMap(PhoneASR.config(for:)) != nil
+        SharedSettings.asrConfigured = asr.flatMap { PhoneASR.config(for: $0) } != nil
         SharedSettings.llmConfigured = llm.flatMap(LLMEndpointConfig.init(endpoint:)) != nil
+        AIConsent.carryTypingConsent()
+        Task { @MainActor in KeyboardSetupMirror.refresh() }
     }
 
     // MARK: - Keychain
@@ -178,17 +238,6 @@ enum ConfigStore {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
         }
     }
-
-    private static func loadEndpoint(account: String) -> Type4MeTransferPayload.Endpoint? {
-        var request = query(account: account)
-        request[kSecReturnData as String] = true
-        request[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: AnyObject?
-        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data
-        else { return nil }
-        return try? JSONDecoder().decode(Type4MeTransferPayload.Endpoint.self, from: data)
-    }
 }
 
 /// Display names for provider IDs that arrive from the Mac, from the same
@@ -198,78 +247,5 @@ enum ProviderNames {
 
     static func llm(_ id: String) -> String {
         LLMProvider(rawValue: id)?.displayName ?? id
-    }
-}
-
-/// Settings › Text Output, stored under the Mac's own keys so the shared
-/// `TextOutputFormatter` reads it exactly as it does on the Mac.
-enum TextOutputSettings {
-    static let trailingPunctuationKey = "tf_stripTrailingPunctuation"
-
-    static var cjkSpacing: CJKSpacingMode {
-        get { CJKSpacingMode.current() }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: CJKSpacingMode.storageKey) }
-    }
-
-    static var trailingPunctuation: TrailingPunctuationMode {
-        get { UserDefaults.standard.string(forKey: trailingPunctuationKey).flatMap(TrailingPunctuationMode.init(rawValue:)) ?? .off }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: trailingPunctuationKey) }
-    }
-
-    static var cornerQuotes: Bool {
-        get { UserDefaults.standard.object(forKey: CornerQuotePreference.storageKey) as? Bool ?? CornerQuotePreference.defaultValue }
-        set { UserDefaults.standard.set(newValue, forKey: CornerQuotePreference.storageKey) }
-    }
-
-    /// Takes the Mac's values; any this build doesn't know are left as they are.
-    static func apply(_ synced: Type4MeTransferPayload.TextOutput) {
-        if let mode = synced.cjkSpacing.flatMap(CJKSpacingMode.init(rawValue:)) { cjkSpacing = mode }
-        if let mode = synced.trailingPunctuation.flatMap(TrailingPunctuationMode.init(rawValue:)) { trailingPunctuation = mode }
-        if let on = synced.cornerQuotes { cornerQuotes = on }
-    }
-
-    /// Final formatting for a dictation, with the mode's own punctuation.
-    static func format(_ text: String, mode: ModeDefinition?) -> String {
-        let punctuation = mode?.punctuation.flatMap(ModePunctuationMode.init(rawValue:)) ?? .inherit
-        return TextOutputFormatter.format(text, options: .current(modePunctuation: punctuation))
-    }
-
-    static func name(_ mode: CJKSpacingMode) -> String {
-        switch mode {
-        case .pangu: return L("开启", "On")
-        case .off: return L("关闭", "Off")
-        case .remove: return L("移除空格", "Remove Spaces")
-        }
-    }
-
-    static func name(_ mode: TrailingPunctuationMode) -> String {
-        switch mode {
-        case .off: return L("不去掉", "Off")
-        case .period: return L("去掉句号", "Periods Only")
-        case .all: return L("去掉所有标点", "All Punctuation")
-        }
-    }
-
-    static func name(_ mode: ModePunctuationMode) -> String {
-        switch mode {
-        case .inherit: return L("跟随文本输出设置", "Follow Text Output")
-        case .preserve: return L("保留全部标点", "Keep All Punctuation")
-        case .stripTrailing: return L("去掉句末标点", "Remove Trailing Punctuation")
-        case .questionsAndExclamationsOnly: return L("仅保留问号和感叹号", "Keep Only ? and !")
-        case .removeAll: return L("去掉全部标点", "Remove All Punctuation")
-        }
-    }
-
-    /// One line for the import screen.
-    static func summary(_ synced: Type4MeTransferPayload.TextOutput) -> String {
-        var parts: [String] = []
-        if let mode = synced.cjkSpacing.flatMap(CJKSpacingMode.init(rawValue:)) {
-            parts.append(L("盘古之白：", "Pangu spacing: ") + name(mode))
-        }
-        if let mode = synced.trailingPunctuation.flatMap(TrailingPunctuationMode.init(rawValue:)) {
-            parts.append(L("句末标点：", "Trailing punctuation: ") + name(mode))
-        }
-        if synced.cornerQuotes == true { parts.append(L("『』代替‘’", "『』 for ‘’")) }
-        return parts.joined(separator: L("，", ", "))
     }
 }

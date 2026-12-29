@@ -23,6 +23,8 @@ public enum IntelliSenseGuardRejection: String, Codable, Equatable, Sendable {
     case languageChanged
     case sensitiveContentLeak
     case inventedProtectedFact
+    case ungroundedTerm
+    case repetitionLost
 }
 
 public enum IntelliSenseGuardDecision: Equatable, Sendable {
@@ -54,10 +56,11 @@ public enum IntelliSenseOutputValidator {
     public static func process(
         input: String,
         candidate: String,
-        context: IntelliSenseContextSnapshot? = nil
+        context: IntelliSenseContextSnapshot? = nil,
+        knownTerms: [String] = []
     ) -> IntelliSenseProcessingResult {
         let analysis = CorrectionIntentAnalysis.analyze(input)
-        let decision = evaluate(input: input, output: candidate, context: context, analysis: analysis)
+        let decision = evaluate(input: input, output: candidate, context: context, knownTerms: knownTerms, analysis: analysis)
         let final: String
         if case .reject = decision { final = input } else { final = candidate }
         return IntelliSenseProcessingResult(
@@ -71,12 +74,14 @@ public enum IntelliSenseOutputValidator {
     public static func evaluate(
         input: String,
         output: String,
-        context: IntelliSenseContextSnapshot? = nil
+        context: IntelliSenseContextSnapshot? = nil,
+        knownTerms: [String] = []
     ) -> IntelliSenseGuardDecision {
         evaluate(
             input: input,
             output: output,
             context: context,
+            knownTerms: knownTerms,
             analysis: CorrectionIntentAnalysis.analyze(input)
         )
     }
@@ -85,6 +90,7 @@ public enum IntelliSenseOutputValidator {
         input: String,
         output: String,
         context: IntelliSenseContextSnapshot?,
+        knownTerms: [String],
         analysis: CorrectionIntentAnalysis
     ) -> IntelliSenseGuardDecision {
         let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -121,6 +127,11 @@ public enum IntelliSenseOutputValidator {
         }
         guard !inventsProtectedFact(input: input, output: trimmed, context: context) else {
             return .reject(.inventedProtectedFact)
+        }
+        switch TranscriptGrounding.violation(input: input, output: trimmed, knownTerms: knownTerms) {
+        case .ungroundedTerm: return .reject(.ungroundedTerm)
+        case .lostRepetition: return .reject(.repetitionLost)
+        case nil: break
         }
 
         var warnings: [IntelliSenseValidationWarning] = []

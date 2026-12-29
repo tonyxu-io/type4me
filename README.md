@@ -1,3 +1,27 @@
+<p align="center">
+  <img src="docs/images/typex-icon.svg" width="112" alt="TypeX" />
+</p>
+
+<h1 align="center">TypeX</h1>
+
+TypeX 是 iPhone 上的语音和打字键盘：说话出字，也能打拼音和英文，还可以翻译、改写和回复。识别和文本模型用你自己的账号。安装和用法见 [iOS/README.md](iOS/README.md)，隐私说明见[隐私政策](docs/legal/ios-privacy.md#中文)。
+
+TypeX is a voice and typing keyboard for iPhone: dictate, type Pinyin or English, and translate, rewrite or reply. It uses your own accounts for speech recognition and text models. See [iOS/README.md](iOS/README.md) (in Chinese) to build it, and the [privacy policy](docs/legal/ios-privacy.md#english).
+
+> TypeX 基于 Jonathan Wong 和贡献者们的 [Type4Me](https://github.com/joewongjc/type4me) 开发，按 MIT 许可证使用。TypeX 是独立项目，与 Type4Me 没有隶属关系，也未获其背书。
+>
+> TypeX is based on [Type4Me](https://github.com/joewongjc/type4me) by Jonathan Wong and contributors, used under the MIT License. It is an independent project, not affiliated with or endorsed by Type4Me.
+
+**从 Type4Me 换过来 / Coming from Type4Me:** TypeX 是另一个 App，不会自动迁移数据。用 Mac 版 Type4Me 扫码同步，或手动设置。 TypeX is a separate app and doesn't move your data automatically. Scan the QR code from Type4Me on your Mac, or set it up by hand.
+
+---
+
+**以下是上游 Type4Me 的 README。** TypeX 用它的 Mac 版同步配置；下面的下载、链接和截图都属于 Type4Me，不是 TypeX。
+
+**Below is the README of the upstream project, Type4Me.** TypeX syncs its setup from the Mac app described there. The downloads, links and screenshots are Type4Me's, not TypeX's.
+
+---
+
 <a id="zh-cn"></a>
 <p align="center">
   <b>简体中文</b> · <a href="#english">English</a>
@@ -30,7 +54,7 @@ Type4Me 是一款免费开源的 macOS 语音输入法。按下快捷键说话�
 
 ## 手机版
 
-iPhone 上的 Type4Me 是一个语音键盘：切到 Type4Me，按住说话、松手出字，也可以使用模式拨盘、智能感知和选中纠正。识别服务、模型、模式和词汇可以在 Mac 版侧边栏的「手机版」里扫码同步过去，不用在手机上重新填 API Key。
+iPhone 上的 Type4Me 是一个语音键盘：切到 Type4Me，轻点麦克风听写，长按麦克风说命令、先预览再插入，也可以使用模式拨盘、智能感知和选中纠正。识别服务、模型、模式和词汇可以在 Mac 版侧边栏的「手机版」里扫码同步过去，不用在手机上重新填 API Key。
 
 安装（需要 iOS 26）：
 
@@ -43,13 +67,13 @@ iPhone 上的 Type4Me 是一个语音键盘：切到 Type4Me，按住说话、�
 
 <table>
   <tr>
-    <td width="25%"><img src="docs/screenshots/ios-1.1-keyboard.png" alt="键盘：按住说话，松手出字" /></td>
+    <td width="25%"><img src="docs/screenshots/ios-1.1-keyboard.png" alt="键盘：轻点听写，长按说命令" /></td>
     <td width="25%"><img src="docs/screenshots/ios-home.png" alt="首页：用量与我的模式" /></td>
     <td width="25%"><img src="docs/screenshots/ios-settings.png" alt="设置：识别、模型与词汇" /></td>
     <td width="25%"><img src="docs/screenshots/ios-scan-sync.jpg" alt="扫码同步 Mac 上的配置" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>键盘：按住说话，松手出字</sub></td>
+    <td align="center"><sub>键盘：轻点听写，长按说命令</sub></td>
     <td align="center"><sub>首页：用量与我的模式</sub></td>
     <td align="center"><sub>设置：识别、模型与词汇</sub></td>
     <td align="center"><sub>扫码同步 Mac 上的配置</sub></td>
@@ -179,7 +203,7 @@ Requires macOS 14 (Sonoma) or later. Both editions share the same settings, so y
 
 ## Mobile
 
-Type4Me on iPhone is a voice keyboard: switch to it in a text field, hold to talk and let go to type. Use the mode dial, Intelli Sense and selection correction as you write. Speech services, models, modes and vocabulary sync over by scanning a QR code on the Mobile page in the Mac app's sidebar, so there are no API keys to retype.
+Type4Me on iPhone is a voice keyboard: switch to it in a text field, tap the mic to dictate, or hold it to speak a command and preview the result before it goes in. Use the mode dial, Intelli Sense and selection correction as you write. Speech services, models, modes and vocabulary sync over by scanning a QR code on the Mobile page in the Mac app's sidebar, so there are no API keys to retype.
 
 To install it (iOS 26 required):
 
@@ -194,13 +218,13 @@ The keyboard screenshot shows the previous layout; see the app for the 1.1.0 mod
 
 <table>
   <tr>
-    <td width="25%"><img src="docs/screenshots/ios-keyboard-en.png" alt="Keyboard: hold to talk, release to type" /></td>
+    <td width="25%"><img src="docs/screenshots/ios-keyboard-en.png" alt="Keyboard: tap to dictate, hold for a command" /></td>
     <td width="25%"><img src="docs/screenshots/ios-home-en.png" alt="Home: usage and your modes" /></td>
     <td width="25%"><img src="docs/screenshots/ios-settings-en.png" alt="Settings: speech, models and vocabulary" /></td>
     <td width="25%"><img src="docs/screenshots/ios-import-en.png" alt="Pick what to sync from your Mac" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>Keyboard: hold to talk, release to type</sub></td>
+    <td align="center"><sub>Keyboard: tap to dictate, hold for a command</sub></td>
     <td align="center"><sub>Home: usage and your modes</sub></td>
     <td align="center"><sub>Settings: speech, models and vocabulary</sub></td>
     <td align="center"><sub>Pick what to sync from your Mac</sub></td>

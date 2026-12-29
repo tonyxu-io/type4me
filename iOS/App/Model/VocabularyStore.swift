@@ -5,8 +5,8 @@ import Type4MeTransferCore
 ///
 /// Hotwords go to the speech service as recognition hints; snippets rewrite
 /// the transcript before any mode processes it, the same order as the Mac.
-/// Both live in the app only: the keyboard never sees the transcript before
-/// the app has finished with it.
+/// This is the one place to change them; while the keyboard dictates by
+/// itself it works from a copy (`KeyboardSetupMirror`).
 @MainActor
 final class VocabularyStore: ObservableObject {
     typealias Snippet = Type4MeTransferPayload.Snippet
@@ -22,6 +22,9 @@ final class VocabularyStore: ObservableObject {
     }
 
     private let fileURL: URL
+    /// The file is there but couldn't be read, so an empty list doesn't mean
+    /// that the user emptied it.
+    private(set) var isUnreadable = false
 
     init(fileURL: URL? = nil) {
         if let fileURL {
@@ -31,12 +34,30 @@ final class VocabularyStore: ObservableObject {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             self.fileURL = dir.appendingPathComponent("vocabulary.json")
         }
-        if let data = try? Data(contentsOf: self.fileURL),
-           let saved = try? JSONDecoder().decode(Saved.self, from: data) {
-            hotwords = saved.hotwords
-            snippets = saved.snippets
-        }
+        load()
     }
+
+    private func load() {
+        isUnreadable = false
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        guard let data = try? Data(contentsOf: fileURL) else {
+            isUnreadable = true
+            return
+        }
+        guard let saved = try? JSONDecoder().decode(Saved.self, from: data) else {
+            RestartMark.set(for: fileURL)
+            return
+        }
+        // Behind what was added while it couldn't be read.
+        hotwords += saved.hotwords.filter { !containsHotword($0) }
+        snippets += saved.snippets.filter { old in !snippets.contains { Self.sameTrigger($0.trigger, old.trigger) } }
+    }
+
+    /// Tries again if it couldn't be read before.
+    func loadAgain() { if isUnreadable { load() } }
+
+    var hasRestarted: Bool { RestartMark.isSet(for: fileURL) }
+    func forgetRestart() { RestartMark.remove(for: fileURL) }
 
     var isEmpty: Bool { hotwords.isEmpty && snippets.isEmpty }
 
@@ -47,6 +68,17 @@ final class VocabularyStore: ObservableObject {
 
     // MARK: - Hotwords
 
+    /// With the ones from the user's context file, which are never put in the
+    /// list, so that a word taken out of the file goes away.
+    var hotwordsInUse: [String] {
+        UserContext.merged(own: hotwords, synced: ContextSync.shared.hotwords)
+    }
+
+    func isInUse(_ word: String) -> Bool {
+        let key = word.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return hotwordsInUse.contains { $0.lowercased() == key }
+    }
+
     /// False when the word is blank or already in the list.
     @discardableResult
     func addHotword(_ word: String) -> Bool {
@@ -55,6 +87,16 @@ final class VocabularyStore: ObservableObject {
         hotwords.insert(word, at: 0)
         persist()
         return true
+    }
+
+    /// Puts the new words of a paste on top as one block, in the order
+    /// pasted. Says when they couldn't be saved, and then changes nothing.
+    func add(_ paste: HotwordPaste) throws {
+        guard !paste.new.isEmpty else { return }
+        loadAgain()
+        try write(Saved(hotwords: paste.new + hotwords, snippets: snippets))
+        hotwords = paste.new + hotwords
+        KeyboardSetupMirror.refresh()
     }
 
     func deleteHotwords(at offsets: IndexSet) {
@@ -138,7 +180,23 @@ final class VocabularyStore: ObservableObject {
         persist()
     }
 
+    /// Adds words that aren't in the list yet, or says that they couldn't be
+    /// saved.
+    func append(_ words: [String]) throws {
+        loadAgain()
+        try write(Saved(hotwords: hotwords + words, snippets: snippets))
+        hotwords += words
+        KeyboardSetupMirror.refresh()
+    }
+
+    /// Takes over the list the user's iPhones agree on.
+    func replace(hotwords words: [String], snippets new: [Snippet]) throws {
+        try write(Saved(hotwords: words, snippets: new))
+        (hotwords, snippets) = (words, new)
+    }
+
     func clear() {
+        isUnreadable = false
         hotwords = []
         snippets = []
         persist()
@@ -151,7 +209,14 @@ final class VocabularyStore: ObservableObject {
     }
 
     private func persist() {
-        guard let data = try? JSONEncoder().encode(Saved(hotwords: hotwords, snippets: snippets)) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        loadAgain()
+        try? write(Saved(hotwords: hotwords, snippets: snippets))
+        KeyboardSetupMirror.refresh()
+    }
+
+    private func write(_ saved: Saved) throws {
+        // It would lose what is in there.
+        guard !isUnreadable else { throw CocoaError(.fileReadUnknown) }
+        try JSONEncoder().encode(saved).write(to: fileURL, options: .atomic)
     }
 }

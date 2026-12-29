@@ -92,19 +92,19 @@ struct ConfigScannerSheet: View {
                 }
                 .animation(.easeOut(duration: 0.2), value: received)
                 Text(L("已扫 \(received.count) / \(total) 张，保持对准，Mac 上的码会自动切换", "\(received.count) of \(total) scanned. Keep pointing; the codes on the Mac change by themselves"))
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(14, weight: .semibold)
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
                     .monospacedDigit()
             } else {
                 Text(L("对准 Mac 上「手机版」页面的二维码", "Point at the code on the Mobile page on your Mac"))
-                    .font(.system(size: 15, weight: .medium))
+                    .scaledFont(15, weight: .medium)
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
             }
             if let failure {
                 Text(failure)
-                    .font(.system(size: 13))
+                    .scaledFont(13)
                     .foregroundStyle(Color(red: 1, green: 0.62, blue: 0.56))
                     .multilineTextAlignment(.center)
             }
@@ -118,18 +118,18 @@ struct ConfigScannerSheet: View {
     private var unavailable: some View {
         VStack(spacing: 12) {
             Image(systemName: "camera.badge.ellipsis")
-                .font(.system(size: 40))
+                .scaledFont(40)
                 .foregroundStyle(T4.tertiary)
             Text(camera == .authorized
                 ? L("这台设备现在不能扫码", "Scanning isn't available on this device")
                 : L("需要相机权限才能扫码", "Scanning needs camera access"))
-                .font(.system(size: 17, weight: .semibold))
+                .scaledFont(17, weight: .semibold)
                 .foregroundStyle(T4.ink)
             Text(L(
-                "同步时用相机扫 Mac 上的二维码。到系统设置里允许 Type4Me 使用相机后再试。",
-                "Syncing scans the code on your Mac with the camera. Allow camera access for Type4Me in Settings, then try again."
+                "同步时用相机扫 Mac 上的二维码。到系统设置里允许 \(Brand.name) 使用相机后再试。",
+                "Syncing scans the code on your Mac with the camera. Allow camera access for \(Brand.name) in Settings, then try again."
             ))
-            .font(.system(size: 14))
+            .scaledFont(14)
             .foregroundStyle(T4.secondary)
             .multilineTextAlignment(.center)
             if camera != .authorized {
@@ -167,7 +167,7 @@ struct ConfigScannerSheet: View {
             received = []
             total = 0
             if case .unsupportedVersion = error {
-                failure = L("这是新版 Mac 导出的配置，先更新 iPhone 版 Type4Me。", "This comes from a newer Mac version. Update Type4Me on your iPhone first.")
+                failure = L("这是新版 Mac 导出的配置，先更新 iPhone 版 \(Brand.name)。", "This comes from a newer Mac version. Update \(Brand.name) on your iPhone first.")
             } else {
                 failure = L("这组码没能拼出完整配置，正在重新扫描。", "Those codes didn't add up to a complete setup. Scanning again.")
             }

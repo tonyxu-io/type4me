@@ -75,7 +75,8 @@ final class SyncEngineTests: XCTestCase {
 
     private func makeMac(
         _ name: String, role: SyncEngine.Role? = .creator, compactionThreshold: Int = 60,
-        appVersion: String = "1", keepingData: Mac? = nil, credentials: Bool = true, hasSecretKey: Bool = true
+        appVersion: String = "1", keepingData: Mac? = nil, credentials: Bool = true, hasSecretKey: Bool = true,
+        newPreferences: Set<String> = [], runsV342: Bool = false
     ) throws -> Mac {
         let directory = root.appendingPathComponent(name)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -85,14 +86,13 @@ final class SyncEngineTests: XCTestCase {
         let history = keepingData?.history ?? HistoryStore(path: directory.appendingPathComponent("history.db").path)
         let ask = keepingData?.ask ?? AskAnythingStore(path: directory.appendingPathComponent("ask.db").path)
         let box = keepingData?.credentials ?? CredentialBox()
+        var modes = SyncListFileSource.modes(directory.appendingPathComponent("modes.json"))
+        if runsV342 { modes.represent = { $0 } }
         var sources: [any SyncSource] = [
             SyncDatabaseSource(schema: .history, host: history),
             SyncDatabaseSource(schema: .llmUsage, host: history),
             SyncDatabaseSource(schema: .askAnything, host: ask),
-            SyncListFileSource(
-                collection: "mode", fileURL: directory.appendingPathComponent("modes.json"), idField: "id",
-                normalize: SyncModeHotkeys.removingDuplicates, join: SyncModeHotkeys.joining
-            ),
+            modes,
             SyncListFileSource(
                 collection: "hotword", fileURL: directory.appendingPathComponent("hotwords.json"), idField: nil
             ),
@@ -101,7 +101,8 @@ final class SyncEngineTests: XCTestCase {
                 excluded: ["app-snippets/registry.json"]
             ),
             SyncPreferencesSource(
-                defaults: defaults, keys: ["tf_startSound", "tf_language", "tf_selectedASRProvider", "tf_pasteLastResultHotkey"],
+                defaults: defaults,
+                keys: newPreferences.union(["tf_startSound", "tf_language", "tf_selectedASRProvider", "tf_pasteLastResultHotkey"]),
                 accepts: { key, value in !(key == "tf_selectedASRProvider" && value as? String == "unavailable") }
             ),
         ]
@@ -516,6 +517,176 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(try shortcuts(b), try shortcuts(a))
     }
 
+    // MARK: - Default prompt updates
+
+    private static let oldDefault = ProcessingMode.formalWritingPromptTemplateV342
+    private static let newDefault = ProcessingMode.formalWritingPromptTemplate
+
+    /// Both modes files as v3.4.2 left them: Voice Polish was never edited. A is
+    /// on the new release; B can still be on v3.4.2.
+    private func makeMacsWithOldDefaultPrompt(bRunsV342: Bool = false) async throws -> (a: Mac, b: Mac) {
+        let a = try makeMac("a"), b = try makeMac("b", role: .adoptsVaultSettings, runsV342: bRunsV342)
+        for mac in [a, b] { try saveModesWithOldDefaultPrompt(on: mac) }
+        try await settle(a, b)
+        return (a, b)
+    }
+
+    private func saveModesWithOldDefaultPrompt(on mac: Mac) throws {
+        var modes = ProcessingMode.defaults
+        modes[try XCTUnwrap(modes.firstIndex { $0.id == ProcessingMode.formalWritingId })].prompt = Self.oldDefault
+        try modeStorage(mac).save(modes)
+    }
+
+    private func modeStorage(_ mac: Mac) -> ModeStorage {
+        mac.defaults.set(true, forKey: "tf_agentModeSeeded")
+        mac.defaults.set(true, forKey: "tf_shortTextExemptionMigrated")
+        return ModeStorage(
+            fileURL: mac.directory.appendingPathComponent("modes.json"), userDefaults: mac.defaults
+        )
+    }
+
+    /// What the settings page does: read every mode, change one, save them all.
+    private func editMode(_ id: UUID, on mac: Mac, _ change: (inout ProcessingMode) -> Void) throws {
+        let storage = modeStorage(mac)
+        var modes = storage.load()
+        change(&modes[try XCTUnwrap(modes.firstIndex { $0.id == id })])
+        try storage.save(modes)
+    }
+
+    private func loadedMode(_ id: UUID, on mac: Mac) throws -> ProcessingMode {
+        try XCTUnwrap(modeStorage(mac).load().first { $0.id == id })
+    }
+
+    private func storedPolishPrompt(_ mac: Mac) throws -> String? {
+        let data = try Data(contentsOf: mac.directory.appendingPathComponent("modes.json"))
+        let modes = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        return modes.first { $0["id"] as? String == ProcessingMode.formalWritingId.uuidString }?["prompt"] as? String
+    }
+
+    private func settle(_ a: Mac, _ b: Mac) async throws {
+        for _ in 0..<2 {
+            try await a.sync(); time.advance(1)
+            try await b.sync(); time.advance(1)
+        }
+    }
+
+    /// The prompt edited on one Mac has not arrived yet when the other one, already
+    /// on the new default, saves something unrelated.
+    func testMovingToTheNewDefaultPromptDoesNotUndoAnEditOnAnotherMac() async throws {
+        let (a, b) = try await makeMacsWithOldDefaultPrompt()
+        try editMode(ProcessingMode.formalWritingId, on: b) { $0.prompt = "mine: {text}" }
+        try await b.sync(); time.advance(60)
+        try editMode(ProcessingMode.directId, on: a) { $0.punctuationMode = .removeAll }
+        try await a.sync(); time.advance(1)
+        try await settle(b, a)
+
+        for mac in [a, b] {
+            XCTAssertEqual(try loadedMode(ProcessingMode.formalWritingId, on: mac).prompt, "mine: {text}", mac.name)
+            XCTAssertEqual(try loadedMode(ProcessingMode.directId, on: mac).punctuationMode, .removeAll, mac.name)
+        }
+    }
+
+    func testBothMacsMoveToTheNewDefaultPromptWhenNeitherEditedIt() async throws {
+        let (a, b) = try await makeMacsWithOldDefaultPrompt()
+        try editMode(ProcessingMode.directId, on: a) { $0.punctuationMode = .removeAll }
+        try await settle(a, b)
+        try editMode(ProcessingMode.formalWritingId, on: b) { $0.shortTextExemption = 7 }
+        try await settle(b, a)
+
+        for mac in [a, b] {
+            let polish = try loadedMode(ProcessingMode.formalWritingId, on: mac)
+            XCTAssertEqual(polish.prompt, Self.newDefault, mac.name)
+            XCTAssertEqual(polish.shortTextExemption, 7, mac.name)
+            // The QR code for the iPhone leaves an unedited prompt out.
+            XCTAssertNil(MobileConfigExporter.transferMode(for: polish)?.prompt, mac.name)
+        }
+    }
+
+    /// The usual update: v3.4.2 has already synced, and the new release goes on with
+    /// its sync state and files.
+    func testUpdatingAMacInPlaceDoesNotSendTheNewDefaultPrompt() async throws {
+        let before = try makeMac("a", appVersion: "3.4.2", runsV342: true)
+        try saveModesWithOldDefaultPrompt(on: before)
+        let first = try await before.sync()
+        XCTAssertGreaterThan(first.exported, 0)
+        time.advance(60)
+
+        let updated = try makeMac("a", role: nil, appVersion: "3.4.3", keepingData: before)
+        let report = try await updated.sync()
+        XCTAssertEqual(report.exported, 0)
+        XCTAssertEqual(try loadedMode(ProcessingMode.formalWritingId, on: updated).prompt, Self.newDefault)
+
+        // Saving another mode writes the new default to the file, but sends only that mode.
+        time.advance(60)
+        try editMode(ProcessingMode.directId, on: updated) { $0.punctuationMode = .removeAll }
+        XCTAssertEqual(try storedPolishPrompt(updated), Self.newDefault)
+        let next = try await updated.sync()
+        XCTAssertEqual(next.exported, 1)
+    }
+
+    /// Whichever default the file holds, such as after restoring an older backup,
+    /// there is nothing to send. An edit and going back to the default still are.
+    func testOnlyRealPromptEditsAreSent() async throws {
+        let (a, b) = try await makeMacsWithOldDefaultPrompt()
+        for prompt in [Self.newDefault, Self.oldDefault, Self.newDefault] {
+            var modes = modeStorage(a).load()
+            modes[try XCTUnwrap(modes.firstIndex { $0.id == ProcessingMode.formalWritingId })].prompt = prompt
+            try modeStorage(a).save(modes)
+            XCTAssertEqual(try storedPolishPrompt(a), prompt)
+            let report = try await a.sync()
+            XCTAssertEqual(report.exported, 0)
+        }
+
+        for prompt in ["mine: {text}", Self.newDefault + "\n", Self.newDefault] {
+            time.advance(60)
+            try editMode(ProcessingMode.formalWritingId, on: a) { $0.prompt = prompt }
+            let report = try await a.sync()
+            XCTAssertEqual(report.exported, 1)
+            try await b.sync()
+            XCTAssertEqual(try loadedMode(ProcessingMode.formalWritingId, on: b).prompt, prompt)
+        }
+    }
+
+    /// A Mac still on v3.4.2 only ever sees its own default, so it goes on treating
+    /// the prompt as unedited, and edits travel both ways.
+    func testAMacOnTheOldReleaseKeepsItsOwnDefaultPrompt() async throws {
+        let (a, b) = try await makeMacsWithOldDefaultPrompt(bRunsV342: true)
+        // v3.4.2 reads and writes the prompt as it is in the file.
+        func editOnB(_ prompt: String) throws {
+            var modes = try JSONDecoder().decode(
+                [ProcessingMode].self, from: Data(contentsOf: b.directory.appendingPathComponent("modes.json"))
+            )
+            modes[try XCTUnwrap(modes.firstIndex { $0.id == ProcessingMode.formalWritingId })].prompt = prompt
+            try modeStorage(b).save(modes)
+        }
+
+        try editMode(ProcessingMode.formalWritingId, on: a) { $0.shortTextExemption = 7 }
+        try await settle(a, b)
+        XCTAssertEqual(try storedPolishPrompt(b), Self.oldDefault)
+        XCTAssertEqual(try loadedMode(ProcessingMode.formalWritingId, on: b).shortTextExemption, 7)
+
+        time.advance(60)
+        try editOnB("mine: {text}")
+        try await settle(b, a)
+        XCTAssertEqual(try loadedMode(ProcessingMode.formalWritingId, on: a).prompt, "mine: {text}")
+
+        time.advance(60)
+        try editOnB(Self.oldDefault) // "Restore official version" there
+        try await settle(b, a)
+        XCTAssertEqual(try loadedMode(ProcessingMode.formalWritingId, on: a).prompt, Self.newDefault)
+
+        time.advance(60)
+        try editMode(ProcessingMode.formalWritingId, on: a) { $0.prompt = "from a: {text}" }
+        try await settle(a, b)
+        XCTAssertEqual(try storedPolishPrompt(b), "from a: {text}")
+
+        time.advance(60)
+        try editMode(ProcessingMode.formalWritingId, on: a) { $0.prompt = Self.newDefault }
+        try await settle(a, b)
+        XCTAssertEqual(try storedPolishPrompt(b), Self.oldDefault)
+        XCTAssertEqual(try loadedMode(ProcessingMode.formalWritingId, on: a).prompt, Self.newDefault)
+    }
+
     // MARK: - Credentials
 
     func testCredentialsSyncAndDeletionFollows() async throws {
@@ -606,6 +777,201 @@ final class SyncEngineTests: XCTestCase {
             .compactMap { $0 as? URL }.filter { !$0.hasDirectoryPath }
             .map { String(decoding: try SyncFile.unpack(Data(contentsOf: $0), vaultID: vault.vaultID), as: UTF8.self) }
             .joined()
+    }
+
+    // MARK: - Preferences added by an update
+
+    private static let newPreference = "tf_addedLater"
+
+    /// Version 2 syncs a preference that version 1 does not know.
+    private func updated(_ mac: Mac, to version: String = "2") throws -> Mac {
+        try makeMac(mac.name, appVersion: version, keepingData: mac, newPreferences: [Self.newPreference])
+    }
+
+    /// Two Macs on version 1 that are in sync.
+    private func syncedPair() async throws -> (Mac, Mac) {
+        let a = try makeMac("a"), b = try makeMac("b", role: .adoptsVaultSettings)
+        try await settle([a, b])
+        return (a, b)
+    }
+
+    private func settle(_ macs: [Mac], rounds: Int = 3) async throws {
+        for _ in 0..<rounds {
+            for mac in macs { try await mac.sync(); time.advance(60) }
+        }
+    }
+
+    private func choose(_ value: String?, on mac: Mac) async throws {
+        mac.defaults.set(value, forKey: Self.newPreference)
+        try await mac.sync(); time.advance(60)
+    }
+
+    private func newPreferenceValues(_ macs: Mac...) -> [String?] {
+        macs.map { $0.defaults.string(forKey: Self.newPreference) }
+    }
+
+    func testANewPreferenceSurvivesTheOtherMacUpdatingLater() async throws {
+        let (oldA, oldB) = try await syncedPair()
+        try await checkChoice(on: oldA, survivesUpdating: oldB)
+    }
+
+    /// The device ID breaks ties between stamps, so the other way round differs.
+    func testANewPreferenceSurvivesTheVaultsCreatorUpdatingLater() async throws {
+        let (oldA, oldB) = try await syncedPair()
+        try await checkChoice(on: oldB, survivesUpdating: oldA)
+    }
+
+    private func checkChoice(on first: Mac, survivesUpdating second: Mac) async throws {
+        let chooser = try updated(first)
+        try await chooser.sync(); time.advance(60)
+        try await choose("3m", on: chooser)
+        try await second.sync(); time.advance(86_400)
+        let other = try updated(second)
+        try await settle([other, chooser])
+        XCTAssertEqual(newPreferenceValues(chooser, other), ["3m", "3m"])
+    }
+
+    /// iCloud can deliver the choice after the other Mac has updated and synced.
+    func testANewPreferenceSurvivesArrivingLate() async throws {
+        let (oldA, oldB) = try await syncedPair()
+        let files = FileManager.default, sent = folder.deviceURL("dev-a")
+        let known = Set(try files.contentsOfDirectory(atPath: sent.path))
+        let a = try updated(oldA)
+        try await choose("3m", on: a)
+        let late = Set(try files.contentsOfDirectory(atPath: sent.path)).subtracting(known)
+        XCTAssertFalse(late.isEmpty)
+        for name in late { try files.moveItem(at: sent.appendingPathComponent(name), to: root.appendingPathComponent(name)) }
+
+        let b = try updated(oldB)
+        try await b.sync(); time.advance(60)
+        for name in late { try files.moveItem(at: root.appendingPathComponent(name), to: sent.appendingPathComponent(name)) }
+        try await settle([b, a])
+        XCTAssertEqual(newPreferenceValues(a, b), ["3m", "3m"])
+    }
+
+    /// A local build can have the version of the app it replaces. The folder is
+    /// not read again then, unless the engine notices what it had to skip.
+    func testANewPreferenceArrivesWhenTheVersionStaysTheSame() async throws {
+        let (oldA, oldB) = try await syncedPair()
+        let a = try updated(oldA, to: "1")
+        try await choose("3m", on: a)
+        try await oldB.sync(); time.advance(60)
+        let b = try updated(oldB, to: "1")
+        try await settle([b, a])
+        XCTAssertEqual(newPreferenceValues(a, b), ["3m", "3m"])
+        try await assertFoldersStayRead([a, b])
+    }
+
+    /// The previous version records a preference it does not know as deleted.
+    func testANewPreferenceDeletedByAnOlderVersionIsNotReadOverAndOver() async throws {
+        let (oldA, oldB) = try await syncedPair()
+        let a = try updated(oldA), attempt = try updated(oldB)
+        try await settle([a, attempt])
+        let back = try makeMac("b", keepingData: attempt)
+        try await back.sync(); time.advance(60)
+        try await settle([a, back])
+        try await assertFoldersStayRead([a, back])
+    }
+
+    private func assertFoldersStayRead(_ macs: [Mac], line: UInt = #line) async throws {
+        for mac in macs {
+            try await mac.sync(); time.advance(60)
+            let unread = try await mac.engine.unreadFiles()
+            XCTAssertTrue(unread.isEmpty, "\(mac.name) reads the folder again", line: line)
+        }
+    }
+
+    func testAChoiceMadeAfterUpdatingWins() async throws {
+        let (oldA, oldB) = try await syncedPair()
+        let a = try updated(oldA)
+        try await a.sync(); time.advance(60)
+        try await choose("3m", on: a)
+        try await oldB.sync(); time.advance(86_400)
+        let b = try updated(oldB)
+        b.defaults.set("6m", forKey: Self.newPreference) // Before its first sync.
+        try await settle([b, a])
+        XCTAssertEqual(newPreferenceValues(a, b), ["6m", "6m"])
+    }
+
+    func testANewPreferenceCanBeUnsetAgain() async throws {
+        let (oldA, oldB) = try await syncedPair()
+        let a = try updated(oldA), b = try updated(oldB)
+        try await settle([a, b])
+        try await choose("3m", on: a)
+        try await settle([b, a])
+        XCTAssertEqual(newPreferenceValues(a, b), ["3m", "3m"])
+        try await choose(nil, on: b)
+        try await settle([a, b])
+        XCTAssertEqual(newPreferenceValues(a, b), [nil, nil])
+    }
+
+    /// "Not set" is part of the settings a Mac takes over or brings along.
+    func testNewPreferencesFollowTheChoiceMadeWhenJoining() async throws {
+        let (oldA, oldB) = try await syncedPair()
+        let a = try updated(oldA), b = try updated(oldB)
+        try await settle([a, b])
+        let c = try makeMac("c", role: .adoptsVaultSettings, appVersion: "2", newPreferences: [Self.newPreference])
+        c.defaults.set("6m", forKey: Self.newPreference)
+        try await settle([c, a, b])
+        XCTAssertEqual(newPreferenceValues(a, b, c), [nil, nil, nil], "takes over the vault's")
+
+        try await choose("3m", on: a)
+        let d = try makeMac("d", role: .keepsOwnSettings, appVersion: "2", newPreferences: [Self.newPreference])
+        try await settle([d, a, b, c])
+        XCTAssertEqual(newPreferenceValues(a, b, c, d), [nil, nil, nil, nil], "brings its own along")
+    }
+
+    /// The updater puts the previous version back when the new one does not
+    /// start. That version drops the preference it no longer knows.
+    func testANewPreferenceSurvivesAFailedUpdateOnTheOtherMac() async throws {
+        try await checkFailedUpdate(syncsBeforeTheNextUpdate: true)
+    }
+
+    func testANewPreferenceSurvivesAFailedUpdateThatIsRetriedAtOnce() async throws {
+        try await checkFailedUpdate(syncsBeforeTheNextUpdate: false)
+    }
+
+    private func checkFailedUpdate(syncsBeforeTheNextUpdate: Bool) async throws {
+        let (oldA, oldB) = try await syncedPair()
+        let a = try updated(oldA), attempt = try updated(oldB)
+        try await settle([a, attempt])
+        let back = try makeMac("b", keepingData: attempt)
+        try await back.sync(); time.advance(60)
+        try await choose("3m", on: a)
+        if syncsBeforeTheNextUpdate { try await back.sync(); time.advance(60) }
+        let b = try updated(back, to: "3")
+        try await settle([b, a])
+        XCTAssertEqual(newPreferenceValues(a, b), ["3m", "3m"])
+    }
+
+    /// A Mac that joined with the shared settings gives up its own value, also
+    /// when the others only learn about the preference later.
+    func testAJoiningMacsOwnValueIsNotAChoice() async throws {
+        let (oldA, oldB) = try await syncedPair()
+        let c = try makeMac("c", role: .adoptsVaultSettings, appVersion: "2", newPreferences: [Self.newPreference])
+        c.defaults.set("6m", forKey: Self.newPreference)
+        try await settle([c, oldA, oldB])
+        let a = try updated(oldA)
+        try await settle([a, c])
+        XCTAssertEqual(newPreferenceValues(a, c), [nil, nil])
+
+        try await choose("3m", on: c)
+        let b = try updated(oldB)
+        try await settle([b, a, c])
+        XCTAssertEqual(newPreferenceValues(a, b, c), ["3m", "3m", "3m"])
+    }
+
+    func testANewPreferenceSettlesWithoutFurtherWrites() async throws {
+        let (oldA, oldB) = try await syncedPair()
+        let a = try updated(oldA)
+        try await choose("3m", on: a)
+        let b = try updated(oldB)
+        try await settle([b, a])
+        for mac in [a, b, a, b] {
+            time.advance(60)
+            let exported = try await mac.sync().exported
+            XCTAssertEqual(exported, 0)
+        }
     }
 
     func testIdleRoundsWriteNothing() async throws {

@@ -829,16 +829,16 @@ struct HistoryTab: View {
                 .foregroundStyle(TF.settingsTextTertiary)
             Text("·")
                 .font(.system(size: 11))
-                .foregroundStyle(TF.settingsTextTertiary.opacity(0.4))
+                .foregroundStyle(TF.settingsTextTertiary)
             Text(L("\(count) 条", "\(count) rec"))
                 .font(.system(size: 10))
-                .foregroundStyle(TF.settingsTextTertiary.opacity(0.6))
+                .foregroundStyle(TF.settingsTextTertiary)
             Text("·")
                 .font(.system(size: 11))
-                .foregroundStyle(TF.settingsTextTertiary.opacity(0.4))
+                .foregroundStyle(TF.settingsTextTertiary)
             Text(formatDuration(totalDuration))
                 .font(.system(size: 10))
-                .foregroundStyle(TF.settingsTextTertiary.opacity(0.6))
+                .foregroundStyle(TF.settingsTextTertiary)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -872,7 +872,7 @@ struct HistoryTab: View {
 
             Text(L("共 \(exportRecordCount) 条记录", "\(exportRecordCount) records"))
                 .font(.system(size: 10))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(TF.settingsTextSecondary)
 
             HStack {
                 Spacer()
@@ -1165,14 +1165,14 @@ struct HistoryTab: View {
                     .accessibilityLabel(L("已标记为差", "Marked as bad"))
                 Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(TF.settingsTextTertiary.opacity(0.65))
+                    .foregroundStyle(TF.settingsTextTertiary)
                     .frame(width: 26, height: 26)
             }
             .padding(.leading, 8)
         } else {
             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                 .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(TF.settingsTextTertiary.opacity(0.65))
+                .foregroundStyle(TF.settingsTextTertiary)
                 .frame(width: 20, height: 26)
         }
     }

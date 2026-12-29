@@ -4,13 +4,15 @@ import UIKit
 
 /// Tells the user when a newer build is out and where to get it. TestFlight
 /// and the App Store update the app themselves; this only covers people with
-/// automatic updates off. Reads `updates-ios.json` from the GitHub repo, the
-/// way the Mac reads `updates.json`, and never downloads anything itself.
+/// automatic updates off. Reads the file at `manifestURL`, in the format of
+/// `updates-ios.json`, and never downloads anything itself.
 @MainActor
 final class UpdateCheck: ObservableObject {
     static let shared = UpdateCheck()
 
-    static let manifestURL = URL(string: "https://raw.githubusercontent.com/joewongjc/type4me/main/updates-ios.json")!
+    /// nil: no check, no request. `updates-ios.json` in this repository lists
+    /// upstream's releases, which would offer Type4Me as an update to TypeX.
+    static let manifestURL: URL? = nil
 
     enum Channel: String { case testFlight, appStore, development }
 
@@ -32,6 +34,7 @@ final class UpdateCheck: ObservableObject {
 
     /// Called whenever the app comes to the front; checks at most every 6 hours.
     func checkIfDue() {
+        guard Self.manifestURL != nil else { return }
         if let lastCheck, Date().timeIntervalSince(lastCheck) < Self.interval { return }
         lastCheck = Date()
         Task { await check() }
@@ -76,6 +79,7 @@ final class UpdateCheck: ObservableObject {
     }
 
     private static func fetchManifest() async -> Manifest? {
+        guard let manifestURL else { return nil }
         var request = URLRequest(url: manifestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         guard let (data, response) = try? await URLSession.shared.data(for: request),

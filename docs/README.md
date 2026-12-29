@@ -21,6 +21,7 @@
 
 | 功能 | 文档 | 类型 | 状态 | 设计日期 | 实现基线 |
 |---|---|---|---|---:|---|
+| iPhone 键盘交互精简 | [轻点听写、按住命令、AI 助手和设置](features/simplified-keyboard/design.md) | 产品与开发设计 | 代码已写完，待编译与真机验收 | 2026-12-25 | `72952299`（分支 `feat/ios-full-keyboard`） |
 | 选中纠正 | [产品设计](features/voice-correction/product-design.md) / [开发设计](features/voice-correction/development-design.md) | 产品与开发设计 | 已实现，持续验证 | 2026-10-27 | `d8081b71`（PR #392） |
 | 手机版 | [iPhone 语音键盘与 Mac 配置同步](features/mobile-app/design.md) | 产品与开发设计 | 已实现，已上架 App Store | 2026-10-25 | `9334f5d1`（PR #372） |
 | 火山识别方案 | [准确 / 快速 / 自定义](features/volc-recognition-presets/design.md) | 产品与开发设计 | 已实现，待用户验收 | 2026-10-24 | main |
@@ -44,6 +45,7 @@
 | 液态玻璃录音指示条 | [开发设计](features/liquid-glass-recording-indicator/development-design.md) | 开发设计 | 当前有效（已实现，持续验证） | 2026-09-01 | `b67ee103`（PR #279） |
 | 录音外观增强 | [产品设计](features/appearance-settings-enhancements/product-design.md) | 产品设计 | 当前有效（已实现，持续验证） | 2026-08-25 | `06c06a0` |
 | 录音外观增强 | [开发设计](features/appearance-settings-enhancements/development-design.md) | 开发设计 | 当前有效（已实现，持续验证） | 2026-08-25 | `06c06a0` |
+| 处理模型中继（iOS） | [服务器协议](features/text-model-relay/server-contract.md) | 接口协议 | 仅供参考，键盘侧已移除 | 2026-12-24 | `4de86fb` 之后 |
 | 改口 | [产品设计](features/revise/product-design.md) | 产品设计 | 已实现，持续验证 | 2026-09-24 | `d57ce17`（PR #322） |
 | 改口 | [开发设计](features/revise/development-design.md) | 开发设计 | 已实现，持续验证 | 2026-09-24 | `d57ce17`（PR #322） |
 | 运行时性能 | [运行时内存优化二期](features/runtime/runtime-memory-optimization-v2-design.md) | 专项开发设计 | 设计完成，待评审与实现 | 2026-08-15 | 当前工作树（待合并） |

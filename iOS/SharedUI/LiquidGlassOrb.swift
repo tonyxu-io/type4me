@@ -246,7 +246,7 @@ private struct LiquidOrbMetalSurface: UIViewRepresentable {
 /// The Mac recording orb. Pass `isFrozen` to hold the resting pose (the orb
 /// then draws one frame and stops costing GPU time).
 struct LiquidGlassOrb: View {
-    var style: RecordingVisualStyle = .siri
+    var style: RecordingVisualStyle = .blueDrop
     let meter: AudioLevelMeter
     var size: CGFloat = 40
     var isFrozen = false

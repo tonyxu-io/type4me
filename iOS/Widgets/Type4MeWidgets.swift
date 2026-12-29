@@ -11,7 +11,7 @@ struct Type4MeWidgets: WidgetBundle {
 
 // MARK: - Control Center
 
-/// One tap in Control Center (or on the Action Button) opens Type4Me, which
+/// One tap in Control Center (or on the Action Button) opens TypeX, which
 /// starts the voice session; iOS only allows that from the foreground.
 struct VoiceSessionControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
@@ -22,7 +22,7 @@ struct VoiceSessionControl: ControlWidget {
         }
         // English source strings; Chinese lives in zh-Hans.lproj. Control
         // Center follows the system language.
-        .displayName("Type4Me Voice Session")
-        .description("Opens Type4Me and starts a voice session.")
+        .displayName("TypeX Voice Session")
+        .description("Opens TypeX and starts a voice session.")
     }
 }

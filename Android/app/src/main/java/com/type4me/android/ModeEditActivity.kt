@@ -18,6 +18,7 @@ import androidx.appcompat.widget.AppCompatSpinner
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
+import com.google.android.material.R as MaterialR
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.type4me.android.ui.applyNavBarTopInset
@@ -188,9 +189,9 @@ class ModeEditActivity : AppCompatActivity() {
         content.addView(save, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(12) })
 
         if (!mode.isBuiltIn) {
-            val delete = MaterialButton(this).apply {
+            val delete = MaterialButton(this, null, MaterialR.attr.materialButtonOutlinedStyle).apply {
                 text = getString(R.string.mode_delete)
-                setTextColor(color(R.color.brand_red))
+                setTextColor(color(R.color.danger))
                 setOnClickListener { confirmDelete() }
             }
             content.addView(delete)

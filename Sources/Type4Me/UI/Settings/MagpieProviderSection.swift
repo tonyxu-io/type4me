@@ -323,7 +323,7 @@ struct MagpieProviderSection: View, SettingsCardHelpers {
         VStack(alignment: .leading, spacing: 4) {
             settingsOptionRow(L("关闭思考", "Disable Thinking")) {
                 Toggle("", isOn: $disableThinking)
-                    .toggleStyle(.switch)
+                    .toggleStyle(.tfSwitch)
                     .labelsHidden()
                     .controlSize(.small)
             }

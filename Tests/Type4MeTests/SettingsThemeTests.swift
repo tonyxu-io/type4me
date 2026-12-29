@@ -38,13 +38,13 @@ final class SettingsThemeTests: XCTestCase {
         }
     }
 
-    func testDarkSettingsTextAndSolidButtonContrast() {
+    func testSettingsTextAndSolidButtonContrast() {
         let surfaces = [TF.settingsWindowBackground, TF.settingsBg, TF.settingsCard,
                         TF.settingsCardAlt, TF.settingsSidebar, TF.settingsControl]
         let textColors = [TF.settingsText, TF.settingsTextSecondary, TF.settingsTextTertiary,
                           TF.settingsAccentBlue, TF.settingsAccentGreen,
                           TF.settingsAccentAmber, TF.settingsAccentRed]
-        for name in [NSAppearance.Name.darkAqua] {
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
             let appearance = NSAppearance(named: name)!
             for surface in surfaces {
                 for text in textColors {
@@ -60,9 +60,33 @@ final class SettingsThemeTests: XCTestCase {
         }
     }
 
-    // Snapshot of the light palette before PR #288 (1486b10a).
-    // Dark-mode support must not change RGB values or alpha compositing in light mode.
-    func testLightPalettePreservesOriginalColorsAndAlpha() {
+    func testNeutralTextIsReadableOnActiveSidebarRow() {
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = NSAppearance(named: name)!
+            for text in [TF.settingsText, TF.settingsTextSecondary, TF.settingsTextTertiary] {
+                XCTAssertGreaterThanOrEqual(contrast(text, TF.settingsSidebarActive, appearance), 4.5,
+                                            "Sidebar contrast under \(name)")
+            }
+        }
+    }
+
+    func testSwitchAndSegmentStatesStandOut() {
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = NSAppearance(named: name)!
+            for other in [Color.white, TF.settingsCard, TF.settingsBg] {
+                XCTAssertGreaterThanOrEqual(contrast(TF.settingsSwitchOn, other, appearance), 3,
+                                            "Switch contrast under \(name)")
+            }
+        }
+        let dark = NSAppearance(named: .darkAqua)!
+        XCTAssertGreaterThanOrEqual(contrast(TF.settingsText, TF.settingsSegmentActive, dark), 4.5)
+        XCTAssertGreaterThan(contrast(TF.settingsSegmentActive, TF.settingsCardAlt, dark), 1.4)
+    }
+
+    // Snapshot of the light palette, so dark-mode work does not change RGB values or
+    // alpha compositing in light mode. Tertiary text and the green, amber and red
+    // accents are darker than before PR #288 (1486b10a) to reach 4.5:1.
+    func testLightPaletteColorsAndAlpha() {
         let pairs: [(String, Color, Color)] = [
             ("settingsBg", TF.settingsBg, Color(red: 0.965, green: 0.965, blue: 0.965)),
             ("settingsCard", TF.settingsCard, Color.white),
@@ -78,10 +102,10 @@ final class SettingsThemeTests: XCTestCase {
             ("settingsNavActive", TF.settingsNavActive, Color(red: 0.10, green: 0.10, blue: 0.10)),
             ("settingsText", TF.settingsText, Color(red: 0.075, green: 0.075, blue: 0.075)),
             ("settingsTextSecondary", TF.settingsTextSecondary, Color(red: 0.30, green: 0.30, blue: 0.30)),
-            ("settingsTextTertiary", TF.settingsTextTertiary, Color(red: 0.48, green: 0.48, blue: 0.48)),
-            ("settingsAccentGreen", TF.settingsAccentGreen, Color(red: 0.30, green: 0.62, blue: 0.35)),
-            ("settingsAccentAmber", TF.settingsAccentAmber, Color(red: 0.78, green: 0.55, blue: 0.15)),
-            ("settingsAccentRed", TF.settingsAccentRed, Color(red: 0.80, green: 0.28, blue: 0.22)),
+            ("settingsTextTertiary", TF.settingsTextTertiary, Color(red: 0.40, green: 0.40, blue: 0.40)),
+            ("settingsAccentGreen", TF.settingsAccentGreen, Color(red: 0.15, green: 0.45, blue: 0.23)),
+            ("settingsAccentAmber", TF.settingsAccentAmber, Color(red: 0.54, green: 0.35, blue: 0.04)),
+            ("settingsAccentRed", TF.settingsAccentRed, Color(red: 0.71, green: 0.21, blue: 0.16)),
             ("settingsAccentBlue", TF.settingsAccentBlue, Color(red: 0.15, green: 0.36, blue: 0.94)),
             ("field text", TF.settingsFieldText, Color(red: 0.10, green: 0.10, blue: 0.10)),
             ("field placeholder", TF.settingsFieldPlaceholder, Color(red: 0.42, green: 0.42, blue: 0.42)),

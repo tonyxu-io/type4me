@@ -91,12 +91,12 @@ struct FloatingModelAlertCards: View {
 
                     Text(subtitle)
                         .font(.system(size: 11))
-                        .foregroundStyle(Color.white.opacity(0.65))
+                        .foregroundStyle(Color.white.opacity(0.75))
                 }
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.4))
+                    .foregroundStyle(Color.white.opacity(0.65))
                     .padding(.leading, 4)
             }
             .padding(.horizontal, 14)

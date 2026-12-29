@@ -154,6 +154,8 @@ struct LiquidGlassCancelButton: View {
 /// What the recording caption is showing. Mirrors the Mac `FloatingBarPhase`
 /// subset the iPhone needs.
 enum RecordingCaptionPhase: Equatable {
+    /// The microphone is still opening.
+    case preparing
     case recording(text: String, locked: Bool)
     case processing(text: String, label: String)
     case done(message: String)
@@ -183,11 +185,11 @@ enum Caption {
 
     // The orb's hues, washed towards white so the glow tints rather than
     // paints.
-    static let violet = Color(red: 0.66, green: 0.56, blue: 1.0)
-    static let pink = Color(red: 1.0, green: 0.66, blue: 0.85)
-    static let cyan = Color(red: 0.60, green: 0.88, blue: 1.0)
+    static let deepBlue = Color(red: 0.45, green: 0.62, blue: 1.0)
+    static let skyBlue = Color(red: 0.55, green: 0.76, blue: 1.0)
+    static let iceBlue = Color(red: 0.60, green: 0.88, blue: 1.0)
     static let coolBlue = Color(red: 0.62, green: 0.77, blue: 1.0)
-    static let lavender = Color(red: 0.80, green: 0.75, blue: 1.0)
+    static let paleBlue = Color(red: 0.74, green: 0.85, blue: 1.0)
 }
 
 /// The light the caption sits in, in place of a capsule. It glows softly
@@ -244,7 +246,7 @@ struct VoiceAura: View {
     private var baseOpacity: Double {
         switch phase {
         case .recording: return colorScheme == .dark ? 0.34 : 0.30
-        case .processing: return 0.28
+        case .preparing, .processing: return 0.28
         case .done, .error: return 0.24
         }
     }
@@ -253,16 +255,16 @@ struct VoiceAura: View {
         switch phase {
         case .recording:
             return [
-                .init(color: Caption.violet.opacity(0.70), location: 0),
-                .init(color: Caption.pink.opacity(0.40), location: 0.42),
-                .init(color: Caption.cyan.opacity(0.25), location: 0.68),
-                .init(color: Caption.cyan.opacity(0), location: 1),
+                .init(color: Caption.deepBlue.opacity(0.70), location: 0),
+                .init(color: Caption.skyBlue.opacity(0.40), location: 0.42),
+                .init(color: Caption.iceBlue.opacity(0.25), location: 0.68),
+                .init(color: Caption.iceBlue.opacity(0), location: 1),
             ]
-        case .processing:
+        case .preparing, .processing:
             return [
                 .init(color: Caption.coolBlue.opacity(0.65), location: 0),
-                .init(color: Caption.lavender.opacity(0.35), location: 0.5),
-                .init(color: Caption.lavender.opacity(0), location: 1),
+                .init(color: Caption.paleBlue.opacity(0.35), location: 0.5),
+                .init(color: Caption.paleBlue.opacity(0), location: 1),
             ]
         case .done:
             return [
@@ -303,6 +305,9 @@ struct RecordingCaption: View {
                     .transition(.opacity)
             } else {
                 switch phase {
+                case .preparing:
+                    LiquidGlassText(text: Self.preparing, theme: theme, energy: 0.25)
+                        .transition(.opacity)
                 case .recording:
                     LiquidGlassText(text: L("倾听中", "Listening"), theme: theme, energy: meter.current)
                         .transition(.opacity)
@@ -357,11 +362,15 @@ struct RecordingCaption: View {
         case .processing(let text, _): return text.isEmpty ? 2 : 3
         case .done: return 4
         case .error: return 5
+        case .preparing: return 6
         }
     }
 
+    private static var preparing: String { L("正在开麦，请稍候", "Starting the mic…") }
+
     private var accessibilityText: String {
         switch phase {
+        case .preparing: return Self.preparing
         case .recording(let text, _): return text.isEmpty ? L("倾听中", "Listening") : text
         case .processing(let text, let label): return text.isEmpty ? label : "\(label)：\(text)"
         case .done(let message), .error(let message): return message

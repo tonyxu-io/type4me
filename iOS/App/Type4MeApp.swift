@@ -7,6 +7,10 @@ struct Type4MeApp: App {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        SharedSettings.keepEarlierRecordsOn()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -17,18 +21,24 @@ struct Type4MeApp: App {
                 .onOpenURL { model.handle(url: $0) }
                 .onChange(of: scenePhase) { _, phase in
                     model.log.add(L("App 状态：\(phase)（会话\(model.session.status)）", "App state: \(phase) (session \(model.session.status))"))
+                    SharedSettings.appIsInFront = phase == .active
                     if phase == .active { model.didBecomeActive() }
                     // The go-back screen has done its job once the user
                     // has left; next time the app opens on Home.
-                    if phase == .background { model.showsSessionStarted = false }
+                    if phase == .background {
+                        model.showsSessionStarted = false
+                        ContextRefresh.schedule()
+                        CloudSync.shared.appDidLeave()
+                    }
                 }
         }
+        .backgroundTask(.appRefresh(ContextRefresh.identifier)) { await ContextRefresh.run() }
     }
 }
 
 @MainActor
 final class AppModel: ObservableObject {
-    let history = HistoryStore()
+    let history = HistoryStore.shared
     let log = DiagnosticsLog()
     let session: VoiceSession
 
@@ -39,6 +49,8 @@ final class AppModel: ObservableObject {
     @Published var showsSessionStarted = false
     /// Asking to send speech and text to the configured services (`AIConsent`).
     @Published var showsAIConsent = false
+    /// Asking about iCloud Sync, once and before anything syncs.
+    @Published var showsSyncNotice = false
     private var pendingSessionStart: (trigger: String, confirm: Bool)?
     @Published var configVersion = 0
     @Published var tab: AppTab = .home
@@ -51,13 +63,24 @@ final class AppModel: ObservableObject {
     @Published private(set) var language = AppLanguage.current
 
     init() {
+        // Before the keyboard's setup is written for the first time.
+        AIConsent.separateAssist()
+        AIConsent.resumeOnHold()
         session = VoiceSession(history: history, log: log)
+        collectFromKeyboard()
         ConfigStore.refreshSharedFlags()
+        DarwinNotifier.shared.observe(DarwinName.inbox) { [weak self] in self?.collectFromKeyboard() }
         // Before the keyboard next reads the library.
         ModeLibrary.addIntelliSenseIfNeeded()
+        SharedSettings.convertSelectedModeIfNeeded()
+        NotificationCenter.default.addObserver(forName: CloudSync.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.takeOverSync() }
+        }
         DarwinNotifier.shared.observe(DarwinName.keyboardAppeared) { [weak self] in
             guard let self else { return }
             self.keyboardSeen = true
+            Task { await ContextSync.shared.refreshIfDue() }
+            Task { await CloudSync.shared.syncIfDue() }
             // A keyboard that shows up mid-run is usually a new keyboard
             // process after the old one died.
             let status = self.session.status
@@ -65,6 +88,9 @@ final class AppModel: ObservableObject {
                 self.log.add(L("\(status) 时键盘重新出现了", "The keyboard reappeared while \(status)"))
             }
         }
+        // Goes on in the background for as long as a voice session keeps the
+        // app running.
+        Task { await ContextSync.shared.keepUpdated() }
         #if DEBUG
         DemoSeed.apply(to: self)
         #endif
@@ -91,7 +117,7 @@ final class AppModel: ObservableObject {
             startSession(trigger: L("从键盘跳转", "opened from the keyboard"), confirm: true)
         case "settings":
             tab = .settings
-            settingsPath = []
+            settingsPath = url.path == "/assist" ? [.assist] : []
         default:
             break
         }
@@ -105,14 +131,94 @@ final class AppModel: ObservableObject {
         language = AppLanguage.current
     }
 
+    /// What the keyboard dictated and learned without the app.
+    private func collectFromKeyboard() {
+        let items = KeyboardInbox.drain()
+        guard !items.isEmpty else { return }
+        history.merge(items.compactMap(\.entry))
+        for update in items.compactMap(\.delivery) { history.update(id: update.entryID, delivery: update.outcome) }
+        let added = items.compactMap(\.hotword).filter { VocabularyStore.shared.addHotword($0) }.count
+        log.add(L(
+            "收到键盘独立完成的 \(items.compactMap(\.entry).count) 条听写、\(added) 个热词",
+            "Took in \(items.compactMap(\.entry).count) dictations and \(added) hotwords from the keyboard"
+        ))
+    }
+
+    /// Settings › Record in Keyboard. On, the keyboard gets its own copy of
+    /// the setup and the voice session has nothing left to do.
+    func setKeyboardRecording(_ on: Bool) {
+        SharedSettings.keyboardRecording = on
+        KeyboardSetupMirror.refresh()
+        guard on else {
+            startSessionIfDue()
+            return
+        }
+        askKeyboardConsentIfNeeded()
+        if AVAudioApplication.shared.recordPermission == .undetermined {
+            // WebKit records under this app's permission, and the keyboard
+            // can't ask for it.
+            AVAudioApplication.requestRecordPermission { _ in }
+        }
+        endSessionIfKeyboardDictates()
+    }
+
+    private func endSessionIfKeyboardDictates() {
+        guard session.isActive, KeyboardSetupMirror.isInPlace else { return }
+        session.endSession(reason: L("键盘自己听写，不需要会话", "the keyboard dictates by itself"))
+    }
+
+    /// Without the user's OK the keyboard has no copy of the setup, so ask
+    /// here rather than when they next want to talk.
+    func askKeyboardConsentIfNeeded() {
+        guard SharedSettings.keyboardRecording, onboardingCompleted, hasConfig, pendingImport == nil,
+              !AIConsent.isGranted
+        else { return }
+        showsAIConsent = true
+    }
+
+    private func startSessionIfDue() {
+        guard onboardingCompleted, hasConfig, micGranted, !session.isActive, !KeyboardSetupMirror.isInPlace else { return }
+        startSession(trigger: L("打开 App", "app opened"))
+    }
+
     func didBecomeActive() {
         // The system language may have changed while we were away.
         if language != AppLanguage.current { language = AppLanguage.current }
         keyboardSeen = SharedSettings.keyboardLastSeen != nil
+        TypingHistoryStore.shared.reload()
         session.appDidBecomeActive()
+        // A copy that couldn't be saved before gets another chance.
+        KeyboardSetupMirror.refresh()
         UpdateCheck.shared.checkIfDue()
-        guard onboardingCompleted, hasConfig, micGranted, !session.isActive else { return }
-        startSession(trigger: L("打开 App", "app opened"))
+        Task { await ContextSync.shared.refreshIfDue() }
+        collectFromKeyboard()
+        Task { await CloudSync.shared.sync() }
+        startSessionIfDue()
+        askKeyboardConsentIfNeeded()
+        askAboutSyncIfNeeded()
+    }
+
+    /// Not on top of another question.
+    func askAboutSyncIfNeeded() {
+        guard CloudSync.shared.needsNotice, onboardingCompleted, pendingImport == nil,
+              !showsAIConsent, !showsSessionStarted, !showsScanner
+        else { return }
+        showsSyncNotice = true
+    }
+
+    func answerSyncNotice(syncs: Bool) {
+        CloudSync.shared.answerNotice(syncs: syncs)
+        showsSyncNotice = false
+    }
+
+    /// Another iPhone changed something. Withdrawn there, it ends here too.
+    private func takeOverSync() {
+        if language != AppLanguage.current { language = AppLanguage.current }
+        if session.isActive, hasConfig, !AIConsent.isGranted {
+            session.endSession(reason: L("在另一台 iPhone 上撤回了第三方 AI 服务授权", "third-party AI permission withdrawn on another iPhone"))
+        }
+        endSessionIfKeyboardDictates()
+        configVersion += 1
     }
 
     /// Starts the voice session once the user has agreed to send speech and
@@ -134,17 +240,22 @@ final class AppModel: ObservableObject {
         pendingSessionStart = nil
         guard agreed else { return }
         AIConsent.grant()
+        KeyboardSetupMirror.refresh()
         log.add(L(
             "已同意向 \(AIConsent.recipients.map(\.name).joined(separator: "、")) 发送语音和文字",
             "Agreed to send speech and text to \(AIConsent.recipients.map(\.name).joined(separator: ", "))"
         ))
-        if let pending, micGranted, !session.isActive {
+        endSessionIfKeyboardDictates()
+        // Opening the app would have started a session; the keyboard no
+        // longer needs one. A link from the keyboard still gets it.
+        if let pending, micGranted, !session.isActive, pending.confirm || !KeyboardSetupMirror.isInPlace {
             startSession(trigger: pending.trigger, confirm: pending.confirm)
         }
     }
 
     func revokeAIConsent() {
         AIConsent.revokeAll()
+        KeyboardSetupMirror.refresh()
         session.endSession(reason: L("撤回第三方 AI 服务授权", "third-party AI permission withdrawn"))
         configVersion += 1
     }
@@ -171,6 +282,7 @@ final class AppModel: ObservableObject {
         if selection.textOutput, let textOutput = payload.textOutput {
             TextOutputSettings.apply(textOutput)
         }
+        KeyboardSetupMirror.refresh()
         AppSettings.syncedFromMac = true
         configVersion += 1
         let asrCount = payload.allASRs.filter { selection.asrs.contains($0.provider) }.count
@@ -217,7 +329,8 @@ struct RootView: View {
                 OnboardingView()
             }
         }
-        .tint(T4.ink)
+        .tint(T4.accent)
+        .toggleStyle(T4SwitchStyle())
         .id(model.language)
         .environment(\.locale, model.language.locale)
         .sheet(item: $model.pendingImport) { pending in
@@ -226,8 +339,12 @@ struct RootView: View {
         .fullScreenCover(isPresented: $model.showsSessionStarted) {
             SessionStartedView()
         }
-        .sheet(isPresented: $model.showsAIConsent) {
+        .sheet(isPresented: $model.showsAIConsent, onDismiss: { model.askAboutSyncIfNeeded() }) {
             AIConsentView()
+                .interactiveDismissDisabled()
+        }
+        .sheet(isPresented: $model.showsSyncNotice) {
+            CloudSyncNotice { model.answerSyncNotice(syncs: $0) }
                 .interactiveDismissDisabled()
         }
         .sheet(isPresented: $model.showsScanner, onDismiss: { model.scannerSeed = nil }) {

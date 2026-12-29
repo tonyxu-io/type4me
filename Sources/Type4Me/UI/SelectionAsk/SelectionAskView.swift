@@ -432,7 +432,7 @@ private struct VoiceBars: View {
         HStack(spacing: 3) {
             ForEach(0..<4, id: \.self) { index in
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(Color.white.opacity(0.82))
+                    .fill(TF.settingsOnStrong)
                     .frame(width: 3, height: index.isMultiple(of: 2) ? 12 : 18)
                     .scaleEffect(y: active == index.isMultiple(of: 2) ? 1.35 : 0.72, anchor: .center)
                     .animation(

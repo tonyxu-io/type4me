@@ -24,19 +24,19 @@ struct ImportView: View {
                     "来自 \(payload.sourceName ?? "Mac")。勾选要同步到这台 iPhone 的内容。",
                     "From \(payload.sourceName ?? "Mac"). Check what to sync to this iPhone."
                 ))
-                .font(.system(size: 15))
+                .scaledFont(15)
                 .foregroundStyle(T4.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 preview(payload, selection: $selection)
 
                 if let errorMessage {
                     Text(errorMessage)
-                        .font(.system(size: 14))
+                        .scaledFont(14)
                         .foregroundStyle(T4.recording)
                 }
 
-                Text(L("密钥只保存在这台 iPhone 的钥匙串里，不经过任何服务器。", "Keys are stored only in this iPhone's Keychain and never pass through a server."))
-                    .font(.system(size: 13))
+                Text(L("密钥保存在这台 iPhone 的钥匙串里，不经过我们的服务器。打开 iCloud 同步时，会加密后经你自己的 iCloud 同步到其他 iPhone。", "Keys are stored in this iPhone's Keychain and never pass through a server of ours. With iCloud Sync on, they go encrypted through your own iCloud to your other iPhones."))
+                    .scaledFont(13)
                     .foregroundStyle(T4.secondary)
             }
             .padding(20)
@@ -100,7 +100,7 @@ struct ImportView: View {
             if let modes = payload.modes, !modes.isEmpty {
                 group(
                     L("模式", "Modes"),
-                    note: L("同名的模式会更新；新模式加到模式列表里，键盘上有空位时会直接放上去。", "Existing modes are updated. New ones join the mode list and go on the keyboard if there's room.")
+                    note: L("同名的模式会更新；自定义模式可以在「设置 › 听写」里选用，不会自动换上。", "Existing modes are updated. Choose a custom one under Settings › Dictation; it isn't switched to by itself.")
                 ) {
                     ForEach(Array(modes.enumerated()), id: \.element.id) { index, mode in
                         if index > 0 { Divider().overlay(T4.border) }
@@ -205,16 +205,16 @@ struct ImportView: View {
                 if endpoints.count > 1, isOn.wrappedValue {
                     if active.wrappedValue == endpoint.provider {
                         Text(L("默认", "Default"))
-                            .font(.system(size: 12, weight: .semibold))
+                            .scaledFont(12, weight: .semibold)
                             .foregroundStyle(T4.success)
                             .padding(.horizontal, 9)
-                            .frame(height: 24)
+                            .frame(minHeight: 24)
                             .background(T4.success.opacity(0.12), in: Capsule())
                     } else {
                         Button(L("设为默认", "Make Default")) { active.wrappedValue = endpoint.provider }
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(12, weight: .medium)
                             .buttonStyle(.glass)
-                            .tint(T4.ink)
+                            .tint(T4.accent)
                             .controlSize(.small)
                     }
                 }
@@ -251,7 +251,7 @@ struct ImportView: View {
     private func group<Content: View>(_ title: String, note: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .scaledFont(13, weight: .semibold)
                 .foregroundStyle(T4.secondary)
                 .padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: 0) {
@@ -260,7 +260,7 @@ struct ImportView: View {
             .t4Card(padding: 14)
             if let note {
                 Text(note)
-                    .font(.system(size: 12))
+                    .scaledFont(12)
                     .foregroundStyle(T4.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
@@ -280,25 +280,25 @@ struct ImportView: View {
                 isOn.wrappedValue.toggle()
             } label: {
                 Image(systemName: isOn.wrappedValue ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 22))
-                    .foregroundStyle(isOn.wrappedValue ? T4.ink : T4.ink.opacity(0.25))
+                    .scaledFont(22)
+                    .foregroundStyle(isOn.wrappedValue ? T4.accent : T4.controlOutline)
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(15, weight: .semibold)
                     .foregroundStyle(T4.ink)
                 if !detail.isEmpty {
                     Text(detail)
-                        .font(.system(size: 12))
+                        .scaledFont(12)
                         .foregroundStyle(T4.tertiary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 if let warning {
                     Text(warning)
-                        .font(.system(size: 12))
+                        .scaledFont(12)
                         .foregroundStyle(T4.recording)
                 }
             }

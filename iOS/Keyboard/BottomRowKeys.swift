@@ -19,7 +19,7 @@ struct PunctuationKey: View {
     private static let menuInset: CGFloat = 4
     private static let flick: CGFloat = 18
     private static let holdDelay: Duration = .milliseconds(250)
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 12, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: TypingMetrics.panelRadius, style: .continuous) }
 
     var body: some View {
         let marks = model.punctuation
@@ -63,7 +63,7 @@ struct PunctuationKey: View {
             // The corner mark says the key holds more, and what a flick types.
             .overlay(alignment: .topTrailing) {
                 Text(marks.more[0])
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(KB.secondary)
                     .opacity(flicked ? 0 : 1)
                     .padding(.top, 3)
@@ -77,7 +77,7 @@ struct PunctuationKey: View {
             ForEach(Array(marks.more.enumerated()), id: \.offset) { index, mark in
                 Text(mark)
                     .font(.system(size: 20))
-                    .foregroundStyle(index == selected ? KB.micGlyph : KB.ink)
+                    .foregroundStyle(index == selected ? KB.onInk : KB.ink)
                     .frame(width: Self.cell, height: 44)
                     .background {
                         if index == selected { shape.fill(KB.ink) }
@@ -98,14 +98,14 @@ struct PunctuationKey: View {
                 }
         }
         .padding(Self.menuInset)
-        .background(KB.key, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .panelSurface(TypingColor.key, radius: TypingMetrics.paperRadius)
         .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
         .fixedSize()
     }
 
-    private func ink(_ index: Int, _ selected: Int) -> Color { index == selected ? KB.micGlyph : KB.ink }
+    private func ink(_ index: Int, _ selected: Int) -> Color { index == selected ? KB.onInk : KB.ink }
     private func dim(_ index: Int, _ selected: Int) -> Color {
-        (index == selected ? KB.micGlyph : KB.ink).opacity(0.35)
+        (index == selected ? KB.onInk : KB.ink).opacity(0.35)
     }
 
     private func changed(_ value: DragGesture.Value, marks: (main: String, more: [String])) {
@@ -165,7 +165,7 @@ struct SpaceKey: View {
 
     private static let start: CGFloat = 10
     private static let step: CGFloat = 9
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 12, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: TypingMetrics.panelRadius, style: .continuous) }
 
     var body: some View {
         ZStack {

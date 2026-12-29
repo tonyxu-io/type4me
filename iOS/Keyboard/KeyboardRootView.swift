@@ -3,32 +3,98 @@ import UIKit
 
 struct KeyboardRootView: View {
     @ObservedObject var model: KeyboardModel
-    /// The mode bar opened into a row of every mode.
-    @State private var modeBarOpen = false
+    let typing: TypingModel
+    let typingKeys: TypingKeys
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
-        GeometryReader { proxy in
-            let lane = KeyboardLane(proxy: proxy, wide: horizontalSizeClass == .regular && verticalSizeClass == .regular)
-            keyboard
+        let surface = typing.surface
+        let showsCommand = model.showsCommand
+        return GeometryReader { proxy in
+            let wide = horizontalSizeClass == .regular && verticalSizeClass == .regular
+            let lane = KeyboardLane(proxy: proxy, wide: wide)
+            Group {
+                // No transition: the last layer mustn't fade out over the next.
+                switch surface {
+                case .typing: TypingView(model: model, typing: typing, keys: typingKeys, width: lane.width).transition(.identity)
+                case .voice: voiceLayer.gesture(TouchWatcher { if $0 { typingKeys.touched() } }).transition(.identity)
+                }
+            }
+                // Kept underneath: a finger may still be on the mic.
+                .opacity(showsCommand ? 0 : 1)
+                .allowsHitTesting(!showsCommand)
+                .accessibilityHidden(showsCommand)
+                .overlay {
+                    if showsCommand {
+                        VoiceCommandPanel(model: model).transition(.opacity)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.18), value: showsCommand)
                 .frame(width: lane.width)
                 .offset(x: lane.minX)
-                .animation(.smooth(duration: 0.3), value: lane)
+                // For folding. Elsewhere the width changes only when the
+                // keyboard opens or turns, which the system animates.
+                .animation(wide ? .smooth(duration: 0.3) : nil, value: lane)
         }
         .frame(height: KeyboardMetrics.height)
-        // Recording or any notice replaces the bar; it comes back folded.
-        .onChange(of: model.phase) { _, _ in modeBarOpen = false }
-        // A notice takes the bar's place too, and the dial's own fold task
-        // ends with it, so the fold has to happen here.
-        .onChange(of: model.notice) { _, notice in
-            if notice != nil { modeBarOpen = false }
-        }
+        // The keys keep their place while the system moves and sizes the view.
+        .frame(maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea(.container, edges: .vertical)
         .id(model.language)
+        .transition(.identity)
         // Transparent on purpose: iOS 26 draws the keyboard plate (with its
         // rounded top) behind the extension, and painting our own grey on
         // top of it left a visible seam under that rounded edge.
         .background(Color.clear)
+    }
+
+    /// The mic, with the same panels over it as the typing layer.
+    private var voiceLayer: some View {
+        let panel = typing.panel
+        return keyboard
+            .opacity(panel == nil ? 1 : 0)
+            .allowsHitTesting(panel == nil)
+            .accessibilityHidden(panel != nil)
+            .overlay {
+                if let panel {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            AssistantButton(typing: typing, proofreader: model.proofreader)
+                                .padding(.leading, 6)
+                            heading(panel)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .frame(height: TypingMetrics.barHeight)
+                        AssistPanels(model: model, typing: typing, panel: panel)
+                            .frame(height: TypingMetrics.keysHeight)
+                    }
+                    // As in `TypingView`: touches are dropped where nothing is drawn.
+                    .background(Color.white.opacity(0.001))
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func heading(_ panel: TypingModel.Panel) -> some View {
+        if panel == .assistant {
+            AssistantHeading(model: model, typing: typing)
+        } else if panel == .reply, let replier = model.replier {
+            ReplyHeading(replier: replier)
+        } else if let notice = model.notice {
+            NoticeLine(notice: notice)
+        } else {
+            PanelTitle(text: title(of: panel))
+        }
+    }
+
+    private func title(of panel: TypingModel.Panel) -> String {
+        switch panel {
+        case .review: return L("尚未插入", "Not Inserted")
+        case .quickPhrases: return AssistChip.quickPhrases.title
+        case .proofread: return AssistChip.correct.title
+        default: return (model.rewriter?.style == .correct ? AssistChip.correct : .rewrite).title
+        }
     }
 
     private var keyboard: some View {
@@ -69,12 +135,17 @@ struct KeyboardRootView: View {
             }
             // Recording and processing leave only the orb and the two
             // targets beside it; the row keeps its room so nothing shifts.
-            // Edges line up with the hide and "4" buttons above (8 + 4).
+            // Edges line up with the buttons above (8 + 4).
             keyRow
                 .padding(.horizontal, 12)
                 .padding(.bottom, 4)
                 .opacity(model.phase == .idle ? 1 : 0)
                 .allowsHitTesting(model.phase == .idle)
+                .overlay {
+                    if case .recording = model.phase {
+                        VoiceModePill(mode: model.voiceMode).transition(.opacity)
+                    }
+                }
                 .animation(.easeInOut(duration: 0.2), value: model.phase == .idle)
         }
     }
@@ -95,44 +166,48 @@ struct KeyboardRootView: View {
                 .glassEffect(.regular.tint(KB.keyTint), in: Capsule())
                 .frame(maxWidth: .infinity)
                 .transition(.opacity)
-        } else if model.correction == .none, let text = model.clipboardSuggestion {
-            // Takes the whole row, buttons and all, like the system
-            // keyboard's paste suggestion; typing anything puts it away.
-            ClipboardSuggestionButton(
-                text: text,
-                paste: { model.pasteClipboardSuggestion() },
-                dismiss: { model.dropClipboardSuggestion() }
-            )
-            .padding(.horizontal, 4)
-            .transition(.opacity)
         } else {
-            // The dial spans the row; at rest it shows only its middle, and
-            // while it turns it widens over the buttons either side, which
-            // keep their places.
-            ZStack {
-                if model.correction == .none {
-                    ModePicker(model: model, expanded: $modeBarOpen)
-                } else {
-                    CorrectionChip(model: model)
-                        .padding(.horizontal, 52)
-                        .transition(.opacity)
+            HStack(spacing: 4) {
+                AssistantButton(typing: typing, proofreader: model.proofreader)
+                Group {
+                    if model.undelivered != nil {
+                        UndeliveredChip(count: model.undeliveredCount) { typing.open(.review) }
+                    } else if model.correction != .none {
+                        CorrectionChip(model: model, typing: typing)
+                    } else if model.awaitsChangeNotice {
+                        ChangeNotice(model: model)
+                    } else if let proofreader = model.proofreader, proofreader.isInBar {
+                        ProofreadBar(proofreader: proofreader, typing: typing)
+                    } else if let text = model.clipboardSuggestion {
+                        HStack(spacing: 2) {
+                            ClipboardChip(
+                                text: text,
+                                paste: { model.pasteClipboardSuggestion() },
+                                dismiss: { model.putCopyAway() }
+                            )
+                            .frame(maxWidth: .infinity)
+                            AssistChipButton(model: model, typing: typing)
+                        }
+                    } else {
+                        AssistChipButton(model: model, typing: typing)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
                 }
-                HStack {
-                    // Face ID iPhones give third-party keyboards no way to
-                    // close, so the keyboard carries its own.
-                    HideKeyboardButton { model.dismissKeyboard() }
-                    Spacer()
+                .frame(maxWidth: .infinity)
+                if !offersPaste {
                     OpenAppButton { model.openSettings() }
                 }
-                .opacity(modeBarOpen ? 0 : 1)
-                .scaleEffect(modeBarOpen ? 0.8 : 1)
-                .allowsHitTesting(!modeBarOpen)
             }
-            .animation(ModePicker.widen, value: modeBarOpen)
             .animation(.easeInOut(duration: 0.2), value: model.correction == .none)
             .padding(.horizontal, 4)
             .transition(.opacity)
         }
+    }
+
+    /// The copy needs the room of the settings button, which is in the
+    /// assistant too.
+    private var offersPaste: Bool {
+        model.undelivered == nil && model.correction == .none && !model.awaitsChangeNotice && model.proofreader?.isInBar != true && model.clipboardSuggestion != nil
     }
 
     /// Recording and processing always show the caption; afterwards it stays
@@ -140,7 +215,8 @@ struct KeyboardRootView: View {
     private var captionPhase: RecordingCaptionPhase? {
         switch model.phase {
         case .recording(let locked):
-            return .recording(text: model.liveText, locked: locked)
+            if model.isPreparing, model.shownText.isEmpty { return .preparing }
+            return .recording(text: model.shownText, locked: locked)
         case .processing:
             return .processing(text: model.liveText, label: model.processingLabel)
         case .idle:
@@ -157,17 +233,17 @@ struct KeyboardRootView: View {
 
     private var micArea: some View {
         HStack(alignment: .center) {
-            // While recording the side keys become the two places the held
-            // finger can slide to: cancel on the left, lock on the right.
+            // While recording the side keys are cancel, which the held
+            // finger can also slide to, and done.
             // Undo only makes sense once text has landed.
             ZStack {
                 if case .recording = model.phase {
                     SlideTargetKey(
                         systemImage: "xmark",
                         title: L("取消", "Cancel"),
-                        pull: max(0, -model.holdPull),
-                        armed: model.holdZone == .cancel,
-                        tint: Bar.recording
+                        pull: model.cancelPull,
+                        armed: model.isCancelling,
+                        tint: Color(TypingColor.submit)
                     ) {
                         model.cancelFromKey()
                     }
@@ -189,30 +265,22 @@ struct KeyboardRootView: View {
             Spacer()
             VStack(spacing: 4) {
                 MicButton(model: model)
-                Text(micCaption)
-                    .font(.system(size: 12, weight: model.holdZone == .none ? .regular : .semibold))
-                    .minimumScaleFactor(0.85)
-                    .foregroundStyle(model.holdZone == .cancel ? Bar.recording : KB.secondary)
-                    .contentTransition(.opacity)
-                    .animation(.easeInOut(duration: 0.15), value: model.holdZone)
-                    .lineLimit(1)
+                if model.isCancelling {
+                    CancelCapsule()
+                } else {
+                    Text(micCaption)
+                        .font(.system(size: 13))
+                        .foregroundStyle(KB.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer()
             ZStack {
                 switch model.phase {
-                case .recording(locked: false):
-                    SlideTargetKey(
-                        systemImage: "lock.fill",
-                        title: L("锁定", "Lock"),
-                        pull: max(0, model.holdPull),
-                        armed: model.holdZone == .lock,
-                        tint: KB.lock
-                    ) {
-                        model.lockFromKey()
-                    }
-                    .transition(.blurReplace)
-                case .recording(locked: true):
-                    SideKey(systemImage: "checkmark", title: L("完成", "Done"), enabled: true) {
+                case .recording(let locked):
+                    SideKey(systemImage: "checkmark", title: L("完成", "Done"), enabled: locked) {
                         model.finishFromKey()
                     }
                     .transition(.blurReplace)
@@ -233,29 +301,26 @@ struct KeyboardRootView: View {
 
     private var micCaption: String {
         switch model.phase {
-        case .recording(locked: true): return L("已锁定 · 点光球或完成结束", "Locked · Tap the orb or Done")
-        case .recording:
-            switch model.holdZone {
-            case .cancel: return L("松手取消", "Release to cancel")
-            case .lock: return L("松手锁定", "Release to lock")
-            case .none:
-                return model.isCorrecting
-                    ? L("← 取消 · 松手纠正 · 锁定 →", "← Cancel · Release to correct · Lock →")
-                    : L("← 取消 · 松手出字 · 锁定 →", "← Cancel · Release · Lock →")
-            }
+        case .recording where model.isCancelling: return L("松手取消", "Let go to cancel")
+        case .recording where model.captureNotice != nil: return model.captureNotice ?? ""
+        case .recording(locked: true):
+            return model.isCommand
+                ? L("点光球或完成，先看预览", "Tap the orb or Done for a preview")
+                : L("点光球或完成结束", "Tap the orb or Done to finish")
+        case .recording: return L("← 取消 · 松手继续说", "← Cancel · Let go, keep talking")
         // With no transcript the caption itself names the step; otherwise
         // it keeps the words on screen and the step is named here.
         case .processing: return model.liveText.isEmpty ? " " : model.processingLabel
         case .idle:
-            switch model.liveness {
+            switch model.micState {
             case .ready:
                 switch model.correction {
-                case .armed: return L("按住说出正确内容", "Hold and say what it should be")
-                case .corrected: return L("还不对？按住再说一次", "Still wrong? Hold and say it again")
-                case .none: return L("按住说话 · 轻点锁定", "Hold to talk · Tap to lock")
+                case .armed: return L("轻点后说出正确内容", "Tap and say what it should be")
+                case .corrected: return L("还不对？轻点再说一次", "Still wrong? Tap and say it again")
+                case .none: return L("轻点听写 · 长按命令", "Tap to dictate · Hold for a command")
                 }
-            case .checking: return L("正在连接 Type4Me…", "Connecting to Type4Me…")
-            case .needsApp: return L("点一下打开 Type4Me 开启会话", "Tap to open Type4Me and start")
+            case .checking: return L("正在连接 \(Brand.name)…", "Connecting to \(Brand.name)…")
+            case .needsApp: return L("点一下打开 \(Brand.name) 开启会话", "Tap to open \(Brand.name) and start")
             }
         }
     }
@@ -267,6 +332,11 @@ struct KeyboardRootView: View {
             if model.needsGlobeKey {
                 KeyCap(systemImage: "globe", function: true, width: 44) { model.nextKeyboard() }
             }
+            if typing.isEnabled {
+                KeyCap(title: "ABC", function: true, width: 48) { typing.show(.typing) }
+                    .accessibilityLabel(L("打字", "Typing"))
+                    .accessibilityIdentifier("voice.typing")
+            }
             PunctuationKey(model: model)
             SpaceKey(model: model)
             KeyCap(title: model.returnKeyTitle, function: true, width: 72) { model.returnKey() }
@@ -276,16 +346,23 @@ struct KeyboardRootView: View {
 
     private var fullAccessNotice: some View {
         VStack(spacing: 8) {
+            Image(systemName: "lock.open")
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(KB.secondary)
+                .accessibilityHidden(true)
             Text(L("需要打开“允许完全访问”", "Turn on “Allow Full Access”"))
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(KB.ink)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
             Text(L(
-                "设置 › 通用 › 键盘 › 键盘 › Type4Me › 允许完全访问。\n键盘要通过它和 Type4Me App 通信，由 App 录音和识别。",
-                "Settings › General › Keyboard › Keyboards › Type4Me › Allow Full Access.\nThe keyboard needs it to talk to the Type4Me app, which does the recording and recognition."
+                "设置 › 通用 › 键盘 › 键盘 › \(Brand.name) › 允许完全访问。\n键盘要通过它和 \(Brand.name) App 通信、联网识别。",
+                "Settings › General › Keyboard › Keyboards › \(Brand.name) › Allow Full Access.\nThe keyboard needs it to talk to the \(Brand.name) app and to reach your speech service."
             ))
-                .font(.system(size: 13))
+                .font(.system(size: 14))
                 .foregroundStyle(KB.secondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 24)
     }
@@ -293,303 +370,25 @@ struct KeyboardRootView: View {
 
 // MARK: - Pieces
 
+/// The voice layer's colors: the typing layer's, and tints for its glass.
 enum KB {
-    static let background = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.16, alpha: 1) : UIColor(red: 0.82, green: 0.83, blue: 0.855, alpha: 1) })
-    static let key = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.42, alpha: 1) : .white })
-    static let functionKey = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.28, alpha: 1) : UIColor(red: 0.67, green: 0.69, blue: 0.73, alpha: 1) })
-    static let ink = Color(UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 0.075, green: 0.075, blue: 0.075, alpha: 1) })
-    static let secondary = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.7, alpha: 1) : UIColor(white: 0.3, alpha: 1) })
-    static let mic = Color(UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 0.075, green: 0.075, blue: 0.075, alpha: 1) })
-    static let micGlyph = Color(UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
-    /// Recording keeps the floating-bar black so the button and the caption
-    /// read as one object; the orb supplies the colour.
-    static let recordingFill = Bar.background
+    static let background = Color(TypingColor.plate)
+    static let ink = Color(TypingColor.ink)
+    static let secondary = Color(TypingColor.secondary)
+    /// The mic, under a white symbol.
+    static let mic = Color(TypingColor.submit)
+    /// On an ink fill: the selected one of a few choices.
+    static let onInk = Color(UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
     /// Glass tints: character keys sit slightly brighter than function keys,
     /// the way the system keyboard separates them.
     static let keyTint = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.10) : UIColor(white: 1, alpha: 0.55) })
     static let functionTint = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.10) : UIColor(white: 1, alpha: 0.12) })
-    /// The lock target lights up teal, the cancel target the recording red.
-    static let lock = Color(red: 0.11, green: 0.62, blue: 0.46)
-    /// The mode dial at rest: barely set off from the keyboard behind it.
-    static let dialBase = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.06) : UIColor(white: 1, alpha: 0.4) })
     /// A quiet button inside a glass chip: an ink wash, white on a dark keyboard.
     static let chipButton = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0.075, alpha: 0.08) })
-    static let halo = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.10) : UIColor(white: 0, alpha: 0.07) })
 }
 
-/// The modes on a dial, like the Camera app's. At rest it is a faint
-/// capsule with the mode in use in the middle, sitting on a small clear
-/// droplet, and half of each neighbour showing. Touch it and the capsule
-/// melts into the keyboard, the droplet swells under the middle name and
-/// the row widens over the "4"; the names scroll beneath with a tick as
-/// each reaches the middle. It is a system scroll view, so the fling, the
-/// deceleration and the give at either end are the system's own. Once it
-/// settles it narrows again. Tapping a visible name rolls it to the middle.
-struct ModePicker: View {
-    @ObservedObject var model: KeyboardModel
-    /// The dial is turning or has just turned, and covers the whole row.
-    @Binding var expanded: Bool
-
-    /// The mode in the middle, which leads `model.mode` while the dial turns.
-    @State private var centred: DictationMode?
-    @State private var narrowing: Task<Void, Never>?
-    /// Moved to exact offsets: the id-and-anchor form of scroll position
-    /// left the name a few points off the middle.
-    @State private var position = ScrollPosition()
-    @State private var width: CGFloat = 0
-    @State private var offset = DialOffset()
-
-    static let widen = Animation.spring(response: 0.28, dampingFraction: 0.86)
-    private static let roll = Animation.spring(response: 0.3, dampingFraction: 0.88)
-    /// Each name gets its own width plus the same room either side, like
-    /// the Camera app's modes.
-    private static let gap: CGFloat = 14
-    private static let longestName: CGFloat = 150
-    private static let nameFont = UIFont.systemFont(ofSize: 15, weight: .semibold)
-    private static let restWidth: CGFloat = 200
-    /// The droplet spans the middle name and its room, so its bending
-    /// edges fall on the gaps between names.
-    private static let dropletHeight: CGFloat = 42
-    private static let narrowestDroplet: CGFloat = 64
-    /// How long the dial stays wide after it settles.
-    private static let foldDelay = Duration.milliseconds(250)
-
-    /// Measured at the middle name's weight, so a name doesn't grow when it
-    /// reaches the middle.
-    static func slotWidth(_ mode: DictationMode) -> CGFloat {
-        let text = (mode.title as NSString).size(withAttributes: [.font: nameFont]).width
-        return min(ceil(text), longestName) + gap * 2
-    }
-
-    var body: some View {
-        let modes = DictationMode.keyboardOrder
-        GeometryReader { geometry in
-            let full = geometry.size.width
-            let canvas = expanded ? full : min(full, Self.restWidth)
-            ZStack {
-                Capsule()
-                    .fill(KB.dialBase)
-                    .frame(width: canvas, height: 44)
-                    .opacity(expanded ? 0 : 1)
-                // Under the names, never over them: glass on top of text
-                // blurs it.
-                Color.clear
-                    .frame(width: dropletWidth, height: Self.dropletHeight)
-                    .glassEffect(.clear, in: Capsule())
-                    .scaleEffect(expanded ? 1 : 0.86)
-                    .opacity(expanded ? 1 : 0.5)
-                    .animation(Self.roll, value: centred)
-                let layout = Self.layout(of: modes, in: full)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 0) {
-                        // Room so the first and last names can still reach
-                        // the middle. Inside the content rather than as
-                        // margins, so every name's centre is known exactly.
-                        Color.clear.frame(width: layout.lead, height: 44)
-                        HStack(spacing: 0) {
-                            ForEach(Array(modes.enumerated()), id: \.element) { index, mode in
-                                name(mode)
-                                    .frame(width: Self.slotWidth(mode), height: 44)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { tap(mode, index: index, in: modes) }
-                                    .id(mode)
-                            }
-                        }
-                        .scrollTargetLayout()
-                        Color.clear.frame(width: layout.trail, height: 44)
-                    }
-                }
-                .scrollTargetBehavior(CentredSnap(centres: layout.centres, offset: offset))
-                .scrollPosition($position)
-                // The dial sits on the keyboard's top edge, where the
-                // default edge effect blurs the whole row.
-                .scrollEdgeEffectHidden(true, for: .all)
-                // The name nearest the middle is the one in the middle.
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x + $0.containerSize.width / 2 } action: { _, middle in
-                    offset.x = middle - full / 2
-                    let nearest = layout.centres.indices.min { abs(layout.centres[$0] - middle) < abs(layout.centres[$1] - middle) }
-                    if let nearest, centred != modes[nearest] { centred = modes[nearest] }
-                }
-                .onChange(of: full, initial: true) { _, full in
-                    width = full
-                    roll(to: model.mode, in: modes, animated: false)
-                }
-                .onScrollPhaseChange { _, phase in
-                    if phase == .interacting { offset.rolling = false }
-                    if phase == .idle {
-                        offset.rolling = false
-                        commit(in: modes)
-                    } else {
-                        narrowing?.cancel()
-                        expanded = true
-                    }
-                }
-                .mask {
-                    // Names fade out at the canvas edges.
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .black, location: 0.16),
-                            .init(color: .black, location: 0.84),
-                            .init(color: .clear, location: 1),
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(width: canvas)
-                }
-            }
-            .frame(width: full, height: geometry.size.height)
-        }
-        .frame(height: 44)
-        .animation(Self.widen, value: expanded)
-        .sensoryFeedback(.selection, trigger: centred) { old, new in old != nil && new != nil }
-        .onChange(of: model.mode) { _, mode in
-            if centred != mode { roll(to: mode, in: modes, animated: false) }
-        }
-        .onDisappear { narrowing?.cancel() }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L("模式：\(model.mode.title)", "Mode: \(model.mode.title)"))
-        .accessibilityHint(L("上下轻扫切换模式", "Swipe up or down to switch modes"))
-        .accessibilityAdjustableAction { direction in
-            guard let index = modes.firstIndex(of: model.mode) else { return }
-            let step = direction == .increment ? 1 : -1
-            let ahead = stride(from: index + step, to: step > 0 ? modes.count : -1, by: step)
-            guard let next = ahead.first(where: { model.isAvailable(modes[$0]) }) else { return }
-            roll(to: modes[next], in: modes, animated: false)
-            commit(in: modes)
-        }
-    }
-
-    /// Room before the first name and after the last, so both can reach
-    /// the middle, and where each name's centre sits in the content.
-    private static func layout(of modes: [DictationMode], in full: CGFloat) -> (lead: CGFloat, trail: CGFloat, centres: [CGFloat]) {
-        let lead = max(0, (full - (modes.first.map(slotWidth) ?? 0)) / 2)
-        let trail = max(0, (full - (modes.last.map(slotWidth) ?? 0)) / 2)
-        var x = lead
-        let centres = modes.map { mode in
-            let width = slotWidth(mode)
-            defer { x += width }
-            return x + width / 2
-        }
-        return (lead, trail, centres)
-    }
-
-    /// Puts `mode` exactly on the middle.
-    private func roll(to mode: DictationMode, in modes: [DictationMode], animated: Bool = true) {
-        centred = mode
-        guard width > 0, let index = modes.firstIndex(of: mode) else { return }
-        let x = Self.layout(of: modes, in: width).centres[index] - width / 2
-        offset.rolling = true
-        if animated {
-            withAnimation(Self.roll) { position.scrollTo(x: x) }
-        } else {
-            position.scrollTo(x: x)
-        }
-    }
-
-    private var dropletWidth: CGFloat {
-        max(Self.narrowestDroplet, centred.map(Self.slotWidth) ?? Self.narrowestDroplet)
-    }
-
-    private func name(_ mode: DictationMode) -> some View {
-        let inMiddle = mode == centred
-        let available = model.isAvailable(mode)
-        return Text(mode.title)
-            .font(.system(size: 15, weight: inMiddle && available ? .semibold : .regular))
-            .foregroundStyle(available ? (inMiddle ? KB.ink : KB.secondary) : KB.secondary.opacity(0.4))
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .frame(maxWidth: Self.longestName)
-    }
-
-    /// Only names that can be seen take a tap: at rest that is the middle
-    /// one and its two neighbours. A greyed-out mode says why instead.
-    private func tap(_ mode: DictationMode, index: Int, in modes: [DictationMode]) {
-        guard let current = centred, let at = modes.firstIndex(of: current) else { return }
-        guard mode != current else { return }
-        guard expanded || abs(index - at) <= 1 else { return }
-        guard model.isAvailable(mode) else {
-            model.select(mode)
-            return
-        }
-        narrowing?.cancel()
-        expanded = true
-        roll(to: mode, in: modes)
-        commit(in: modes)
-    }
-
-    /// The dial has settled: the mode in the middle becomes the mode in
-    /// use. A greyed-out one isn't a place to stop, so the dial rolls on to
-    /// the nearest usable mode, onward first. Then the dial narrows.
-    private func commit(in modes: [DictationMode]) {
-        if let mode = centred, mode != model.mode {
-            if model.isAvailable(mode) {
-                model.select(mode, haptic: false)
-            } else if let next = nearestAvailable(to: mode, in: modes) {
-                roll(to: next, in: modes)
-                if next != model.mode { model.select(next, haptic: false) }
-            } else {
-                // Nothing usable either side: the model says why.
-                model.select(mode, haptic: false)
-            }
-            if centred != model.mode { roll(to: model.mode, in: modes) }
-        }
-        narrowing?.cancel()
-        narrowing = Task { @MainActor in
-            try? await Task.sleep(for: Self.foldDelay)
-            guard !Task.isCancelled else { return }
-            expanded = false
-        }
-    }
-
-    private func nearestAvailable(to mode: DictationMode, in modes: [DictationMode]) -> DictationMode? {
-        guard let at = modes.firstIndex(of: mode) else { return nil }
-        let from = modes.firstIndex(of: model.mode) ?? at
-        let onward = at >= from ? 1 : -1
-        for step in [onward, -onward] {
-            var index = at + step
-            while modes.indices.contains(index) {
-                if model.isAvailable(modes[index]) { return modes[index] }
-                index += step
-            }
-        }
-        return nil
-    }
-}
-
-/// Where the dial is right now, for the snap to measure a flick from. A
-/// reference, so the snap reads it live rather than as it was when the
-/// view last drew.
-private final class DialOffset {
-    var x: CGFloat = 0
-    /// The dial is rolling to a name on its own, not coasting from a flick.
-    var rolling = false
-}
-
-/// Names are different widths, so the system's view alignment, which lines
-/// up leading edges, would stop them off centre. This settles a flick with
-/// the nearest name's centre on the dial's middle. The system projects a
-/// flick as far as a page scrolls; the dial carries a fifth of that, about
-/// what UIKit's fast deceleration rate gives, so it stops promptly.
-private struct CentredSnap: ScrollTargetBehavior {
-    let centres: [CGFloat]
-    let offset: DialOffset
-    private static let carry: CGFloat = 0.2
-
-    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        let half = context.containerSize.width / 2
-        let start = offset.x
-        // A roll to a tapped name already ends on it.
-        let carry = offset.rolling ? 1 : Self.carry
-        let landing = start + (target.rect.minX - start) * carry + half
-        guard let nearest = centres.min(by: { abs($0 - landing) < abs($1 - landing) }) else { return }
-        target.rect.origin.x = nearest - half
-    }
-}
-
-/// Opens Type4Me on its Settings tab. Carries the brand mark: the "4" in the
-/// ink colour (black, or white on a dark keyboard) and the red dot.
+/// Opens the app on its Settings tab. Carries the brand mark: the wave in the
+/// ink colour (black, or white on a dark keyboard) and the teal cursor.
 struct OpenAppButton: View {
     let action: () -> Void
 
@@ -609,102 +408,52 @@ struct OpenAppButton: View {
         }
         .buttonStyle(KeyPressStyle(feedback: .modifier))
         .glassEffect(.regular.tint(KB.functionTint).interactive(), in: Circle())
-        .accessibilityLabel(L("打开 Type4Me 设置", "Open Type4Me Settings"))
+        .accessibilityLabel(L("打开 \(Brand.name) 设置", "Open \(Brand.name) Settings"))
     }
 }
 
-/// What was just copied, shown as the system keyboard shows it: the text,
-/// and under it what a tap does. The close button takes the "4" button's
-/// place and its look, so the dial can come back without typing.
-struct ClipboardSuggestionButton: View {
-    let text: String
-    let paste: () -> Void
-    let dismiss: () -> Void
-
-    var body: some View {
-        // Side by side, not stacked, so neither steals the other's taps; the
-        // empty slot on the left keeps the text centred.
-        HStack(spacing: 0) {
-            Color.clear
-                .frame(width: 44, height: 44)
-            Button(action: paste) {
-                VStack(spacing: 2) {
-                    Text(preview)
-                        .font(.system(size: 17))
-                        .foregroundStyle(KB.ink)
-                        .lineLimit(1)
-                    Text(L("点按粘贴", "Tap to paste"))
-                        .font(.system(size: 12))
-                        .foregroundStyle(KB.secondary)
-                }
-                .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(KeyPressStyle(feedback: .character))
-            .accessibilityLabel(L("粘贴：\(preview)", "Paste: \(preview)"))
-            Button(action: dismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(KB.ink)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(KeyPressStyle(feedback: .modifier))
-            .glassEffect(.regular.tint(KB.functionTint).interactive(), in: Circle())
-            .accessibilityLabel(L("不显示剪贴板内容", "Dismiss clipboard"))
-        }
-    }
-
-    /// One line however the copy was laid out; a long copy only needs as
-    /// much as fits.
-    private var preview: String {
-        String(text.prefix(200))
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
-    }
-}
-
-/// Takes the dial's place while holding the mic corrects a selection: what
-/// will be corrected, then what it became.
+/// While speaking corrects a selection: what will be corrected and what else
+/// can be done with it, then what it became.
 struct CorrectionChip: View {
     @ObservedObject var model: KeyboardModel
+    let typing: TypingModel
 
     var body: some View {
-        // The message stays centred; "Remember" and the close button sit at
-        // opposite ends so one can't be hit for the other.
-        ZStack {
+        HStack(spacing: 0) {
             Text(message)
                 .lineLimit(1)
-                .padding(.horizontal, sideRoom)
-            HStack(spacing: 0) {
-                if case .corrected(let done) = model.correction, done.canRemember {
-                    rememberButton(done)
-                }
-                Spacer(minLength: 0)
-                Button { model.exitCorrection() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(KB.secondary)
-                        .frame(width: 30, height: 30)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(model.correction == .none ? "" : L("退出纠正", "Stop correcting"))
+                .minimumScaleFactor(0.8)
+                .padding(.leading, 9)
+                .padding(.trailing, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if case .corrected(let done) = model.correction, done.canRemember {
+                rememberButton(done)
+            } else if case .armed = model.correction, typing.chip == .correct {
+                AssistChipButton(model: model, typing: typing)
             }
+            Button { model.exitCorrection() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(KB.secondary)
+                    .frame(width: TypingMetrics.touchTarget, height: TypingMetrics.barHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(KeyPressStyle(feedback: .modifier))
+            .accessibilityLabel(L("退出纠正", "Stop correcting"))
         }
         .font(.system(size: 14, weight: .medium))
         .foregroundStyle(KB.ink)
-        .padding(.horizontal, 5)
         .frame(maxWidth: .infinity)
-        .frame(height: 36)
-        .glassEffect(.regular.tint(KB.keyTint), in: Capsule())
+        .frame(height: TypingMetrics.barHeight)
+        .background {
+            Capsule().fill(KB.keyTint).frame(height: 38)
+        }
     }
 
     private var message: String {
         switch model.correction {
         case .armed(let request):
-            return L("纠正「\(Self.short(request.selected))」", "Correct “\(Self.short(request.selected))”")
+            return L("说话可替换「\(Self.short(request.selected))」", "Speak to replace “\(Self.short(request.selected))”")
         case .corrected(let done):
             let word = Self.short(done.replacement)
             return done.count > 1
@@ -713,12 +462,6 @@ struct CorrectionChip: View {
         case .none:
             return ""
         }
-    }
-
-    /// Keeps the centred message clear of whatever sits at either end.
-    private var sideRoom: CGFloat {
-        if case .corrected(let done) = model.correction, done.canRemember { return 84 }
-        return 34
     }
 
     private func rememberButton(_ done: KeyboardModel.Corrected) -> some View {
@@ -733,7 +476,8 @@ struct CorrectionChip: View {
             .padding(.horizontal, 10)
             .frame(height: 26)
             .background(KB.chipButton, in: Capsule())
-            .contentShape(Capsule())
+            .frame(height: TypingMetrics.barHeight)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(done.remembered)
@@ -747,39 +491,20 @@ struct CorrectionChip: View {
     }
 }
 
-struct HideKeyboardButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "keyboard.chevron.compact.down")
-                .font(.system(size: 17))
-                .foregroundStyle(KB.ink)
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
-        }
-        .buttonStyle(KeyPressStyle(feedback: .modifier))
-        .glassEffect(.regular.tint(KB.functionTint).interactive(), in: Circle())
-        .accessibilityLabel(L("收起键盘", "Hide keyboard"))
-        .accessibilityIdentifier("keyboard.hide")
-    }
-}
-
 /// The centre button. Idle it is a solid mic; the moment recording starts it
 /// becomes the Mac Liquid Glass orb, which keeps flowing through processing
 /// and turns back into the mic when the text lands.
 struct MicButton: View {
     @ObservedObject var model: KeyboardModel
     @State private var pressStarted: Date?
-    @State private var cancelZone = false
-    @State private var lockZone = false
+    /// Turns false on its own when the system takes the touch away, which
+    /// `onEnded` isn't told about.
+    @GestureState private var isTouching = false
     @State private var pressed = false
-    /// The orb leans a little after the finger, towards the target.
+    /// The orb leans a little after the finger, towards cancel.
     @State private var drift: CGFloat = 0
 
     static let size: CGFloat = 84
-    /// How far the finger slides sideways to reach cancel or lock.
-    static let slideThreshold: CGFloat = 70
 
     private var isRecording: Bool {
         if case .recording = model.phase { return true }
@@ -787,18 +512,19 @@ struct MicButton: View {
     }
 
     private var isLocked: Bool { model.phase == .recording(locked: true) }
+    private var cancelZone: Bool { model.isCancelling }
     private var showsOrb: Bool { model.phase != .idle }
 
     var body: some View {
         ZStack {
-            // Siri-coloured glow behind the orb, breathing with the voice.
+            // Blue glow behind the orb, breathing with the voice.
             Circle()
                 .fill(AngularGradient(
                     colors: [
-                        Color(red: 0.55, green: 0.36, blue: 1.0),
-                        Color(red: 1.0, green: 0.42, blue: 0.75),
-                        Color(red: 0.36, green: 0.85, blue: 1.0),
-                        Color(red: 0.55, green: 0.36, blue: 1.0),
+                        Color(red: 0.16, green: 0.42, blue: 1.0),
+                        Color(red: 0.36, green: 0.62, blue: 1.0),
+                        Color(red: 0.36, green: 0.80, blue: 1.0),
+                        Color(red: 0.16, green: 0.42, blue: 1.0),
                     ],
                     center: .center
                 ))
@@ -809,16 +535,16 @@ struct MicButton: View {
                 .animation(.easeOut(duration: 0.18), value: model.level)
                 .allowsHitTesting(false)
 
-            // Prominent Liquid Glass tinted with the ink colour: the one
+            // Prominent Liquid Glass tinted with the accent: the one
             // primary control on the keyboard.
             Color.clear
                 .frame(width: Self.size, height: Self.size)
                 .glassEffect(
-                    model.liveness == .needsApp ? .regular.interactive() : .regular.tint(KB.mic).interactive(),
+                    model.micState == .needsApp ? .regular.interactive() : .regular.tint(KB.mic).interactive(),
                     in: Circle()
                 )
                 .overlay(
-                    Circle().strokeBorder(KB.ink.opacity(model.liveness == .needsApp ? 0.45 : 0), lineWidth: 1.5)
+                    Circle().strokeBorder(KB.ink.opacity(model.micState == .needsApp ? 0.45 : 0), lineWidth: 1.5)
                 )
                 .scaleEffect(showsOrb ? 0.7 : 1)
                 .opacity(showsOrb ? 0 : 1)
@@ -840,51 +566,41 @@ struct MicButton: View {
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: pressed)
         .animation(.spring(response: 0.38, dampingFraction: 0.72), value: showsOrb)
         .animation(.easeInOut(duration: 0.15), value: cancelZone)
-        .animation(.easeInOut(duration: 0.15), value: lockZone)
         .contentShape(Circle())
         .gesture(
             DragGesture(minimumDistance: 0)
+                .updating($isTouching) { _, isTouching, _ in isTouching = true }
                 .onChanged { value in
                     if pressStarted == nil {
-                        pressStarted = Date()
+                        pressStarted = value.time
                         pressed = true
-                        cancelZone = false
-                        lockZone = false
                         KeyFeedback.prepareCrossing()
                         model.micPressed()
                     }
                     guard isRecording, !isLocked else { return }
-                    // Sideways only: both targets sit beside the thumb,
-                    // where it can see them, instead of under it.
+                    // Sideways only: cancel sits beside the thumb, where it
+                    // can be seen, instead of under it.
                     let dx = value.translation.width
-                    let nowCancel = dx < -Self.slideThreshold
-                    let nowLock = dx > Self.slideThreshold
-                    if nowCancel != cancelZone || nowLock != lockZone {
-                        KeyFeedback.playCrossing(entering: nowCancel || nowLock)
-                    }
-                    cancelZone = nowCancel
-                    lockZone = nowLock
-                    drift = max(-14, min(14, dx * 0.2))
-                    model.holdZone = nowCancel ? .cancel : (nowLock ? .lock : .none)
-                    let pull = (max(-1, min(1, dx / Self.slideThreshold)) * 10).rounded() / 10
-                    if pull != model.holdPull { model.holdPull = pull }
+                    drift = max(-14, min(0, dx * 0.2))
+                    model.micMoved(by: dx)
                 }
-                .onEnded { _ in
-                    let held = Date().timeIntervalSince(pressStarted ?? Date())
-                    pressStarted = nil
-                    pressed = false
-                    // A quick tap locks recording on, like a toggle.
-                    model.micReleased(cancelled: cancelZone, locked: lockZone || held < 0.3)
-                    cancelZone = false
-                    lockZone = false
-                    drift = 0
-                    model.holdZone = .none
-                    model.holdPull = 0
-                }
+                .onEnded { lift(at: $0.time, cancelled: false) }
         )
+        .onChange(of: isTouching) { _, isTouching in
+            guard !isTouching, let started = pressStarted else { return }
+            // After `onEnded`, which comes in the same turn if it comes.
+            Task {
+                guard pressStarted == started else { return }
+                lift(at: Date(), cancelled: true)
+            }
+        }
         .accessibilityLabel(isRecording
             ? L("结束说话", "Finish talking")
-            : (model.correction == .none ? L("按住说话", "Hold to talk") : L("按住说出正确内容", "Hold and say what it should be")))
+            : (model.correction == .none ? L("听写", "Dictate") : L("说出正确内容", "Say what it should be")))
+        .accessibilityAction { tap() }
+        .accessibilityActions {
+            if model.phase == .idle { Button(L("说命令", "Speak a command")) { model.startCommand() } }
+        }
         .accessibilityAddTraits(.isButton)
     }
 
@@ -895,21 +611,31 @@ struct MicButton: View {
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(KB.ink)
                 .transition(.scale.combined(with: .opacity))
-        } else if lockZone {
-            glassBadge(Image(systemName: "lock.fill").font(.system(size: 20, weight: .semibold)))
+        } else if isRecording, model.isCommand {
+            Image(systemName: VoiceMode.command.symbol)
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                .transition(.scale.combined(with: .opacity))
         } else if !showsOrb {
-            Image(systemName: model.liveness == .needsApp ? "mic" : (model.correction == .none ? "mic.fill" : "pencil"))
+            Image(systemName: model.micState == .needsApp ? "mic" : (model.correction == .none ? "mic.fill" : "pencil"))
                 .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(model.liveness == .needsApp ? KB.ink : KB.micGlyph)
+                .foregroundStyle(model.micState == .needsApp ? KB.ink : .white)
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
         }
     }
 
-    private func glassBadge(_ image: some View) -> some View {
-        image
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
-            .transition(.scale.combined(with: .opacity))
+    private func lift(at time: Date, cancelled: Bool) {
+        let held = time.timeIntervalSince(pressStarted ?? time)
+        pressStarted = nil
+        pressed = false
+        drift = 0
+        model.micReleased(after: held, cancelled: cancelled)
+    }
+
+    private func tap() {
+        model.micPressed()
+        model.micReleased(after: 0)
     }
 }
 
@@ -923,14 +649,14 @@ struct SideKey: View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: systemImage).font(.system(size: 18, weight: .medium))
-                Text(title).font(.system(size: 11))
+                Text(title).font(.system(size: 12))
             }
             .foregroundStyle(KB.ink.opacity(enabled ? 1 : 0.32))
             .frame(width: 64, height: 56)
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: TypingMetrics.paperRadius, style: .continuous))
         }
         .buttonStyle(KeyPressStyle(feedback: .modifier))
-        .glassEffect(.regular.tint(KB.functionTint).interactive(enabled), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .glassEffect(.regular.tint(KB.functionTint).interactive(enabled), in: RoundedRectangle(cornerRadius: TypingMetrics.paperRadius, style: .continuous))
         .disabled(!enabled)
     }
 }
@@ -947,17 +673,17 @@ struct SlideTargetKey: View {
     let tint: Color
     let action: () -> Void
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 16, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: TypingMetrics.paperRadius, style: .continuous) }
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: systemImage).font(.system(size: 18, weight: armed ? .bold : .medium))
-                Text(title).font(.system(size: 11, weight: armed ? .semibold : .regular))
+                Text(title).font(.system(size: 12, weight: armed ? .semibold : .regular))
             }
-            .foregroundStyle(armed ? Color.white : KB.ink.opacity(0.55 + 0.45 * pull))
+            .foregroundStyle(armed ? Color.white : KB.ink.opacity(0.75 + 0.25 * pull))
             .frame(width: 64, height: 56)
-            .background(shape.fill(tint.opacity(armed ? 0.9 : 0.35 * pull)))
+            .background(shape.fill(tint.opacity(armed ? 1 : 0.35 * pull)))
             .contentShape(shape)
         }
         .buttonStyle(KeyPressStyle(feedback: .modifier))
@@ -979,16 +705,16 @@ struct RepeatingKey: View {
 
     @State private var armed = false
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 16, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: TypingMetrics.paperRadius, style: .continuous) }
 
     var body: some View {
         VStack(spacing: 4) {
             Image(systemName: armed ? "xmark" : systemImage).font(.system(size: 18, weight: armed ? .bold : .medium))
-            Text(armed ? L("清空", "Clear") : title).font(.system(size: 11, weight: armed ? .semibold : .regular))
+            Text(armed ? L("清空", "Clear") : title).font(.system(size: 12, weight: armed ? .semibold : .regular))
         }
         .foregroundStyle(armed ? Color.white : KB.ink)
         .frame(width: 64, height: 56)
-        .background(shape.fill(Bar.recording.opacity(armed ? 0.9 : 0)))
+        .background(shape.fill(Color(TypingColor.submit).opacity(armed ? 1 : 0)))
         .glassEffect(.regular.tint(KB.functionTint).interactive(), in: shape)
         .scaleEffect(armed ? 1.08 : 1)
         .animation(.spring(response: 0.22, dampingFraction: 0.6), value: armed)
@@ -1017,7 +743,7 @@ struct KeyCap: View {
     var repeats = false
     let action: () -> Void
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 12, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: TypingMetrics.panelRadius, style: .continuous) }
 
     var body: some View {
         if repeats {

@@ -1,5 +1,26 @@
 {
-  "images" : [ { "filename" : "mark-dot.svg", "idiom" : "universal" } ],
-  "info" : { "author" : "xcode", "version" : 1 },
-  "properties" : { "preserves-vector-representation" : true, "template-rendering-intent" : "original" }
+  "images": [
+    {
+      "filename": "mark-dot.svg",
+      "idiom": "universal"
+    },
+    {
+      "filename": "mark-dot-dark.svg",
+      "idiom": "universal",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  },
+  "properties": {
+    "preserves-vector-representation": true,
+    "template-rendering-intent": "original"
+  }
 }

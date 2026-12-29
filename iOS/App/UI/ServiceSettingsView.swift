@@ -119,9 +119,9 @@ struct ASRSettingsView: View {
                     .pickerStyle(.segmented)
                 }
             } header: {
-                Text(L("服务", "Service"))
+                Text(L("服务", "Service")).foregroundStyle(T4.secondary)
             } footer: {
-                Text(serviceFooter)
+                Text(serviceFooter).foregroundStyle(T4.secondary)
             }
 
             if !shownFields.isEmpty {
@@ -130,7 +130,7 @@ struct ASRSettingsView: View {
                         fieldRow(field)
                     }
                 } header: {
-                    Text(L("设置", "Settings"))
+                    Text(L("设置", "Settings")).foregroundStyle(T4.secondary)
                 }
             }
 
@@ -149,7 +149,7 @@ struct ASRSettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(DottedCanvas())
+        .background(DottedCanvas(base: T4.formBackground))
         .navigationTitle(L("识别服务", "Speech Service"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -177,7 +177,7 @@ struct ASRSettingsView: View {
                 dismiss()
             }
         } message: {
-            Text(L("密钥会从这台 iPhone 上删除，删除后无法录音。", "The keys will be removed from this iPhone and dictation will stop working."))
+            Text(L("密钥会从这台 iPhone 上删除，打开了 iCloud 同步的其他 iPhone 上也会删除，删除后无法录音。", "The keys will be removed from this iPhone and your other iPhones with iCloud Sync on, and dictation will stop working."))
         }
     }
 
@@ -186,7 +186,7 @@ struct ASRSettingsView: View {
         let variant = entry.batch != nil && ASRRecognitionMode(credentials: effectiveValues) == .batch ? entry.batch! : entry.main
         var text = variant.isStreaming
             ? L("边说边出字。", "Text appears while you speak.")
-            : L("松手后上传整段录音再识别。", "The whole recording is uploaded when you let go.")
+            : L("点完成后上传整段录音再识别。", "The whole recording is uploaded when you tap Done.")
         if provider == .volcano, !(values["boostingTableID"] ?? "").isEmpty {
             text += L("热词表已从 Mac 同步，会一起使用。", " The hotword table synced from your Mac is used too.")
         }
@@ -207,7 +207,7 @@ struct ASRSettingsView: View {
         let title = isOptional(field) ? L("\(field.label)（可选）", "\(field.label) (optional)") : field.label
         VStack(alignment: .leading, spacing: 4) {
             if !field.options.isEmpty && field.isSegmented {
-                Text(title).font(.system(size: 13)).foregroundStyle(T4.secondary)
+                Text(title).scaledFont(13).foregroundStyle(T4.secondary)
                 Picker(title, selection: binding(for: field)) {
                     ForEach(field.options, id: \.value) { Text($0.label).tag($0.value) }
                 }
@@ -215,19 +215,19 @@ struct ASRSettingsView: View {
             } else if !field.options.isEmpty {
                 optionRow(field, title: title)
             } else if field.isMultiline {
-                Text(title).font(.system(size: 13)).foregroundStyle(T4.secondary)
+                Text(title).scaledFont(13).foregroundStyle(T4.secondary)
                 TextField(field.placeholder, text: binding(for: field), axis: .vertical)
                     .lineLimit(2...6)
-                    .font(.system(size: 14, design: .monospaced))
+                    .scaledFont(14, design: .monospaced)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
             } else {
-                Text(title).font(.system(size: 13)).foregroundStyle(T4.secondary)
+                Text(title).scaledFont(13).foregroundStyle(T4.secondary)
                 CredentialInput(title: field.placeholder.isEmpty ? field.label : field.placeholder, text: binding(for: field), secret: field.isSecure)
             }
             if let hint = field.hint {
                 Text(hint)
-                    .font(.system(size: 12))
+                    .scaledFont(12)
                     .foregroundStyle(T4.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -259,7 +259,7 @@ struct ASRSettingsView: View {
             TextField(field.placeholder.isEmpty ? field.label : field.placeholder, text: binding(for: field))
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-                .font(.system(size: 15, design: .monospaced))
+                .scaledFont(15, design: .monospaced)
         }
     }
 
@@ -358,13 +358,14 @@ struct LLMSettingsView: View {
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(T4.secondary)
-                                .frame(width: 32, height: 32)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .accessibilityLabel(L("选择模型", "Choose a model"))
                     }
                 }
             } header: {
-                Text(L("服务", "Service"))
+                Text(L("服务", "Service")).foregroundStyle(T4.secondary)
             }
 
             Section {
@@ -372,18 +373,19 @@ struct LLMSettingsView: View {
                     .keyboardType(.URL)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .font(.system(size: 15, design: .monospaced))
+                    .scaledFont(15, design: .monospaced)
                 if !preset.isCustom, !trimmedBaseURL.isEmpty, trimmedBaseURL != preset.baseURL {
                     Button(L("恢复默认地址", "Restore Default URL")) { baseURL = preset.baseURL }
                 }
             } header: {
-                Text(L("接口地址", "Base URL"))
+                Text(L("接口地址", "Base URL")).foregroundStyle(T4.secondary)
             } footer: {
                 Text(preset.isCustom
-                    ? L("填写 OpenAI 兼容接口的地址，会请求它的 /chat/completions。", "Enter an OpenAI-compatible base URL. Type4Me calls its /chat/completions.")
+                    ? L("填写 OpenAI 兼容接口的地址，会请求它的 /chat/completions。", "Enter an OpenAI-compatible base URL. \(Brand.name) calls its /chat/completions.")
                     : preset.usesMessagesAPI
-                        ? L("一般不用改，和 Mac 版默认一致，留空则使用默认地址。会请求它的 /messages。", "Usually no need to change this. It matches the Mac default; leave it empty to use the default. Type4Me calls its /messages.")
+                        ? L("一般不用改，和 Mac 版默认一致，留空则使用默认地址。会请求它的 /messages。", "Usually no need to change this. It matches the Mac default; leave it empty to use the default. \(Brand.name) calls its /messages.")
                         : L("一般不用改，和 Mac 版默认一致，留空则使用默认地址。", "Usually no need to change this. It matches the Mac default; leave it empty to use the default."))
+                .foregroundStyle(T4.secondary)
             }
 
             Section {
@@ -401,7 +403,7 @@ struct LLMSettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(DottedCanvas())
+        .background(DottedCanvas(base: T4.formBackground))
         .navigationTitle(L("处理模型", "Text Model"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -440,7 +442,7 @@ struct LLMSettingsView: View {
                 dismiss()
             }
         } message: {
-            Text(L("密钥会从这台 iPhone 上删除，需要处理模型的模式会改用原文。", "The key will be removed from this iPhone. Modes that need a text model will use your original words."))
+            Text(L("密钥会从这台 iPhone 上删除，打开了 iCloud 同步的其他 iPhone 上也会删除，需要处理模型的模式会改用原文。", "The key will be removed from this iPhone and your other iPhones with iCloud Sync on. Modes that need a text model will use your original words."))
         }
     }
 
@@ -454,6 +456,7 @@ struct LLMSettingsView: View {
         do {
             try ConfigStore.save(endpoint, as: .llm)
             model.configVersion += 1
+            model.askKeyboardConsentIfNeeded()
             model.log.add(L("已手动保存处理模型：\(preset.name)", "Text model saved by hand: \(preset.name)"))
             dismiss()
         } catch {
@@ -488,7 +491,8 @@ struct CredentialInput: View {
                     Image(systemName: revealed ? "eye.slash" : "eye")
                         .font(.system(size: 14))
                         .foregroundStyle(T4.secondary)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(revealed ? L("隐藏", "Hide") : L("显示", "Show"))
@@ -513,10 +517,10 @@ struct ConnectionTestCard: View {
                     .glassEffect(.regular, in: Circle())
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(15, weight: .semibold)
                         .foregroundStyle(T4.ink)
                     Text(detail)
-                        .font(.system(size: 13))
+                        .scaledFont(13)
                         .foregroundStyle(detailColor)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -525,12 +529,12 @@ struct ConnectionTestCard: View {
             }
             Button(action: action) {
                 Text(state == .testing ? L("正在测试…", "Testing…") : L("测试连接", "Test Connection"))
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(15, weight: .semibold)
                     .frame(maxWidth: .infinity, minHeight: 36)
             }
             .buttonStyle(.glassProminent)
-            .tint(T4.ink)
-            .foregroundStyle(T4.background)
+            .tint(T4.accentFill)
+            .foregroundStyle(.white)
             .disabled(!isEnabled || state == .testing)
         }
         .padding(16)
@@ -571,25 +575,6 @@ struct ConnectionTestCard: View {
     private var detailColor: Color {
         if case .failed = state { return T4.recording }
         return T4.secondary
-    }
-}
-
-enum ConnectionTest {
-    enum State: Equatable {
-        case idle
-        case testing
-        case passed(ms: Int)
-        case failed(String)
-    }
-
-    static func llm(_ config: LLMEndpointConfig) async -> State {
-        let started = Date()
-        do {
-            _ = try await ChatClient(config: config).complete(system: nil, user: L("回复“好”。", "Reply with “OK”."), timeout: 10)
-            return .passed(ms: Int(Date().timeIntervalSince(started) * 1000))
-        } catch {
-            return .failed(error.localizedDescription)
-        }
     }
 }
 

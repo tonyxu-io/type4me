@@ -45,18 +45,19 @@ enum StepFunASRServerEvent: Sendable, Equatable {
 enum StepFunASRProtocol {
 
     private static let hotwordPromptPrefix = "专业术语："
+    private static let englishHotwordPromptPrefix = "Terms: "
     private static let maxHotwordCount = 100
     private static let maxHotwordPromptCharacters = 2_000
 
     static func buildSessionUpdateMessage(options: ASRRequestOptions, model: String = StepFunASRConfig.defaultModel) -> String {
         var transcription: [String: Any] = [
             "model": model,
-            "language": "zh",
+            "language": options.language ?? "zh",
             "full_rerun_on_commit": true,
             "enable_itn": true,
         ]
 
-        if let prompt = hotwordPrompt(from: options.hotwords) {
+        if let prompt = hotwordPrompt(from: options.hotwords, english: options.language == "en") {
             transcription["prompt"] = prompt
         }
 
@@ -146,9 +147,9 @@ enum StepFunASRProtocol {
         }
     }
 
-    private static func hotwordPrompt(from hotwords: [String]) -> String? {
+    private static func hotwordPrompt(from hotwords: [String], english: Bool) -> String? {
         var seen: Set<String> = []
-        var prompt = hotwordPromptPrefix
+        var prompt = english ? englishHotwordPromptPrefix : hotwordPromptPrefix
         var termCount = 0
 
         for rawTerm in hotwords {
@@ -159,7 +160,7 @@ enum StepFunASRProtocol {
             let comparisonKey = term.lowercased()
             guard seen.insert(comparisonKey).inserted else { continue }
 
-            let separator = termCount == 0 ? "" : "、"
+            let separator = termCount == 0 ? "" : english ? ", " : "、"
             let candidate = prompt + separator + term
             guard candidate.count <= maxHotwordPromptCharacters else { continue }
 

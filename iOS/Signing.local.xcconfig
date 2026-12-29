@@ -1,0 +1,16 @@
+// Fork only: leave this commit out of anything sent upstream. The file is
+// tracked although .gitignore lists it, so that a checkout of this fork signs
+// as is. It holds no secrets; keep it that way.
+
+DEVELOPMENT_TEAM = 8VCM532KHD
+
+// The bundle ID carries no brand name: it can't change after the first upload
+// to App Store Connect, the display name can.
+T4M_BUNDLE_ID_PREFIX = io.tonyxu.typex
+T4M_DISPLAY_NAME = TypeX
+T4M_URL_SCHEME = typex
+
+// Debug builds install next to the release.
+T4M_BUNDLE_ID_PREFIX[config=Debug] = io.tonyxu.typex.dev
+T4M_DISPLAY_NAME[config=Debug] = TypeX Dev
+T4M_URL_SCHEME[config=Debug] = typex-dev

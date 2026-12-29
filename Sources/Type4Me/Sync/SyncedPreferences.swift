@@ -26,6 +26,7 @@ enum SyncedPreferences {
         "tf_floatingBarPlacement", "tf_showLiveTranscript", "tf_showRecordingModeName",
         "tf_showRecordingModelName", "tf_showRecordingProviderName", "tf_showCancelButton",
         "tf_showFinishButton", "tf_showTooltips", "tf_hoverTranscriptPreview", "tf_homeHideContent",
+        "tf_homeGrowthRange",
         "tf_homeModesExpanded",
     ]
 
@@ -80,6 +81,11 @@ struct SyncPreferencesSource: SyncSource, @unchecked Sendable {
         guard SyncedPreferences.shortcuts.contains(id), let kept = Self.decode(kept), kept.value == nil
         else { return nil }
         return other
+    }
+
+    func isUnset(_ data: Data) -> Bool {
+        guard let decoded = Self.decode(data) else { return false }
+        return decoded.value == nil
     }
 
     func load(full: Bool) async throws -> SyncLoad {

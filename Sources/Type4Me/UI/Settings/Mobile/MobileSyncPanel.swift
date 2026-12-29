@@ -95,7 +95,7 @@ struct MobileSyncPanel: View {
                 if frames.isEmpty {
                     Text(L("至少选一项", "Select at least one item"))
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.black.opacity(0.45))
+                        .foregroundStyle(Color.black.opacity(0.65))
                 } else {
                     TimelineView(.periodic(from: .now, by: Self.frameInterval)) { context in
                         let index = frameIndex(at: context.date)

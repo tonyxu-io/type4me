@@ -6,7 +6,7 @@
     <color name="card_alt">#EEEEEE</color>
     <color name="ink">#131313</color>
     <color name="ink_secondary">#4D4D4D</color>
-    <color name="ink_tertiary">#7A7A7A</color>
+    <color name="ink_tertiary">#666666</color>
     <color name="divider">#13000000</color>
     <color name="control_bg">#F1F1F1</color>
     <color name="tab_selected_content">#F6F6F6</color>
@@ -15,8 +15,16 @@
     <color name="tab_bar_glass_tint">#8CFFFFFF</color>
     <color name="tab_bar_glass_border">#14000000</color>
 
+    <!-- The logo and fills under white icons. Red text uses danger. -->
     <color name="brand_red">#D6574A</color>
-    <color name="success">#4D9E59</color>
+    <color name="danger">#B53629</color>
+    <color name="success">#26733B</color>
+
+    <!-- Edges that mark a control: text fields and switches that are off. -->
+    <color name="control_outline">#808080</color>
+    <!-- The thumb is white in both themes, so the track must stay clear of white. -->
+    <color name="switch_on">#2F9E4F</color>
+    <color name="switch_thumb_on">#FFFFFF</color>
 
     <!-- Keyboard -->
     <color name="keyboard_bg">#ECEDF1</color>

@@ -20,7 +20,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -486,11 +485,11 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         val item = ItemSettingsRowBinding.inflate(layoutInflater, card, false)
         item.icon.setImageResource(icon)
         item.icon.imageTintList = ColorStateList.valueOf(
-            context.color(if (destructive) R.color.brand_red else R.color.ink),
+            context.color(if (destructive) R.color.danger else R.color.ink),
         )
         item.title.text = title
         item.title.setTextColor(
-            context.color(if (destructive) R.color.brand_red else R.color.ink),
+            context.color(if (destructive) R.color.danger else R.color.ink),
         )
         item.subtitle.isVisible = !subtitle.isNullOrEmpty()
         item.subtitle.text = subtitle
@@ -508,7 +507,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 if (dot) {
                     context.color(R.color.success)
                 } else {
-                    ColorUtils.setAlphaComponent(context.color(R.color.ink), 46)
+                    context.color(R.color.control_outline)
                 },
             )
         }

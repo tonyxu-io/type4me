@@ -528,9 +528,8 @@ extension SettingsCardHelpers {
         ) {
             Toggle("", isOn: isOn)
                 .labelsHidden()
-                .toggleStyle(.switch)
+                .toggleStyle(.tfSwitch)
                 .controlSize(.small)
-                .tint(TF.settingsInk)
                 .disabled(!isEnabled)
         }
         .opacity(isEnabled ? 1.0 : 0.45)
@@ -1089,7 +1088,7 @@ struct SettingsInlineSegmentedPicker: View {
                     ZStack {
                         if isSelected {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(TF.settingsCard)
+                                .fill(TF.settingsSegmentActive)
                                 .overlay {
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                                         .strokeBorder(TF.settingsInk.opacity(0.04), lineWidth: 0.5)

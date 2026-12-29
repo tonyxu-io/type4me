@@ -1,28 +1,37 @@
 import SwiftUI
 
 /// Home: the wordmark, the import card until something is synced, totals,
-/// then everything dictated, searchable and grouped by day. The voice
+/// then everything dictated or typed, searchable and grouped by day. The voice
 /// session runs on its own, so it has no card here.
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var history: HistoryStore
     @ObservedObject private var updates = UpdateCheck.shared
-    @ObservedObject private var modes = ModeStore.shared
+    @ObservedObject private var typing = TypingHistoryStore.shared
     @State private var query = ""
-    @State private var filter: DictationMode?
+    @State private var source = Source.all
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    private var filtered: [HistoryEntry] {
-        history.entries.filter { entry in
-            (filter == nil || entry.mode == filter)
-                && (query.isEmpty || entry.finalText.localizedCaseInsensitiveContains(query)
-                    || entry.rawText.localizedCaseInsensitiveContains(query))
+    private enum Source { case all, dictated, typed }
+
+    private var hasBoth: Bool { !history.entries.isEmpty && !typing.entries.isEmpty }
+
+    /// Newest first.
+    private var filtered: [HistoryItem] {
+        // The other kind may have been deleted since it was left out.
+        let source = hasBoth ? source : .all
+        let dictated = source == .typed ? [] : history.entries.map(HistoryItem.dictated)
+        let typed = source == .dictated ? [] : typing.entries.map(HistoryItem.typed)
+        let items = typed.isEmpty ? dictated : (dictated + typed).sorted { $0.date > $1.date }
+        guard !query.isEmpty else { return items }
+        return items.filter { item in
+            [item.text, item.unfixed, item.original].contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
 
-    /// Entries grouped by day, newest day first, keeping the store's order.
-    private var days: [(day: Date, entries: [HistoryEntry])] {
-        var result: [(day: Date, entries: [HistoryEntry])] = []
+    /// Entries grouped by day, newest day first.
+    private var days: [(day: Date, entries: [HistoryItem])] {
+        var result: [(day: Date, entries: [HistoryItem])] = []
         for entry in filtered {
             let day = Calendar.current.startOfDay(for: entry.date)
             if result.last?.day == day {
@@ -60,6 +69,7 @@ struct HomeView: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background(DottedCanvas())
         .toolbar(.hidden, for: .navigationBar)
+        .onAppear { typing.reload() }
     }
 
     /// One scrolling column, centred at a reading width when the screen is
@@ -79,14 +89,16 @@ struct HomeView: View {
 
     @ViewBuilder
     private var overview: some View {
-        Image("Wordmark")
-            .resizable()
-            .scaledToFit()
-            .frame(height: 34)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 6)
-            .accessibilityLabel("Type4Me")
-            .accessibilityAddTraits(.isHeader)
+        HStack(spacing: 8) {
+            BrandMark(size: 30)
+            Text(Brand.name)
+                .scaledFont(28, weight: .heavy)
+                .foregroundStyle(T4.ink)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
 
         if let update = updates.available {
             UpdateCard(update: update) { updates.dismiss() }
@@ -99,20 +111,23 @@ struct HomeView: View {
 
     @ViewBuilder
     private var historySection: some View {
-        if history.entries.isEmpty {
+        if history.entries.isEmpty, typing.entries.isEmpty {
             EmptyHistoryCard()
         } else {
             searchField
-            filterChips
+            if hasBoth {
+                Picker(L("来源", "Source"), selection: $source) {
+                    Text(L("全部", "All")).tag(Source.all)
+                    Text(L("听写", "Dictated")).tag(Source.dictated)
+                    Text(L("打字", "Typed")).tag(Source.typed)
+                }
+                .pickerStyle(.segmented)
+            }
             results
-                // A quick cross-fade between filters instead of rows
-                // sliding in from below.
-                .id(filter)
-                .transition(.opacity)
         }
     }
 
-    /// Every day's card, or a note when the search or filter matches nothing.
+    /// Every day's card, or a note when the search matches nothing.
     private var results: some View {
         VStack(alignment: .leading, spacing: 14) {
             if days.isEmpty {
@@ -122,14 +137,14 @@ struct HomeView: View {
             ForEach(days, id: \.day) { group in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(dayTitle(group.day))
-                        .font(.system(size: 13, weight: .semibold))
+                        .scaledFont(13, weight: .semibold)
                         .foregroundStyle(T4.tertiary)
                         .padding(.leading, 4)
                         .accessibilityAddTraits(.isHeader)
                     LazyVStack(spacing: 0) {
                         ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
                             if index > 0 { Divider().overlay(T4.border) }
-                            HistoryRow(entry: entry)
+                            HistoryRow(item: entry)
                         }
                     }
                     .t4Card(padding: 16)
@@ -142,58 +157,31 @@ struct HomeView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(T4.tertiary)
-            TextField(L("搜索说过的话", "Search your dictation"), text: $query)
+                .accessibilityHidden(true)
+            TextField(L("搜索说过、打过的内容", "Search your history"), text: $query)
                 .textFieldStyle(.plain)
                 .submitLabel(.search)
             if !query.isEmpty {
                 Button {
                     query = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(T4.tertiary)
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(T4.tertiary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L("清除搜索", "Clear search"))
             }
         }
-        .font(.system(size: 16))
-        .padding(.horizontal, 14)
-        .frame(height: 44)
+        .scaledFont(16)
+        .padding(.leading, 14)
+        .padding(.trailing, query.isEmpty ? 14 : 0)
+        .frame(minHeight: 44)
         // Glass as a sibling layer, not wrapping the field: content
         // inside glass gets its own appearance, which forced a light
         // keyboard in dark mode.
         .background { Color.clear.glassEffect(.regular, in: Capsule()) }
-    }
-
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    chip(L("全部", "All"), selected: filter == nil) { filter = nil }
-                    ForEach(DictationMode.allModes) { mode in
-                        chip(mode.title, selected: filter == mode) { filter = mode }
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-        }
-        .scrollClipDisabled()
-        // Run out through the page margin to the screen edge, but no
-        // further: iPhone Duo keeps its status bar and tabs past that edge.
-        .mask { Rectangle().padding(.horizontal, -16).padding(.vertical, -12) }
-    }
-
-    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.15)) { action() }
-        } label: {
-            Text(title)
-                .font(.system(size: 14, weight: selected ? .semibold : .medium))
-                .padding(.horizontal, 16)
-                .frame(height: 34)
-                .foregroundStyle(selected ? T4.background : T4.ink)
-                .glassEffect(selected ? .regular.tint(T4.ink).interactive() : .regular.interactive(), in: Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     /// 今天, 昨天, then the date; the year only when it isn't this one.
@@ -209,21 +197,22 @@ struct HomeView: View {
     }
 }
 
-/// Before the first dictation: where to talk.
+/// Before anything was dictated or typed: where to.
 struct EmptyHistoryCard: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: "keyboard")
-                .font(.system(size: 26, weight: .regular))
+                .scaledFont(26, weight: .regular)
                 .foregroundStyle(T4.tertiary)
-            Text(L("还没有说过的话", "Nothing Dictated Yet"))
-                .font(.system(size: 16, weight: .semibold))
+                .accessibilityHidden(true)
+            Text(L("还没有记录", "Nothing Here Yet"))
+                .scaledFont(16, weight: .semibold)
                 .foregroundStyle(T4.ink)
             Text(L(
-                "在任意 App 里切到 Type4Me 键盘，按住麦克风说话，记录会出现在这里。",
-                "Switch to the Type4Me keyboard in any app and hold the mic to talk. What you say shows up here."
+                "在任意 App 里切到 \(Brand.name) 键盘，轻点麦克风听写，记录会出现在这里。打的字要先打开「设置 › 打字 › 记入历史」才会显示。",
+                "Switch to the \(Brand.name) keyboard in any app and tap the mic to dictate. It shows up here. What you type shows too once Keep in History is on in Settings › Typing."
             ))
-            .font(.system(size: 14))
+            .scaledFont(14)
             .foregroundStyle(T4.secondary)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
@@ -247,16 +236,17 @@ struct ImportCard: View {
                     .foregroundStyle(T4.ink)
                     .frame(width: 44, height: 44)
                     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L("已经在用 Mac 版？", "Already Using Type4Me on Mac?"))
-                        .font(.system(size: 17, weight: .bold))
+                        .scaledFont(17, weight: .bold)
                         .foregroundStyle(T4.ink)
                     Text(L(
-                        "扫码就能把识别服务、处理模型、模式和词汇一次同步过来。在 Mac 版侧边栏打开「手机版」，再用下面的按钮扫码。密钥只存在这台 iPhone 的钥匙串里。",
-                        "Scan once to bring over your speech service, text model, modes and vocabulary. Open Mobile in the Mac app's sidebar, then scan with the button below. Keys stay in this iPhone's Keychain."
+                        "扫码就能把识别服务、处理模型和词汇一次同步过来。在 Mac 版侧边栏打开「手机版」，再用下面的按钮扫码。密钥存在这台 iPhone 的钥匙串里，打开 iCloud 同步时也会加密同步到你的其他 iPhone。",
+                        "Scan once to bring over your speech service, text model and vocabulary. Open Mobile in the Mac app's sidebar, then scan with the button below. Keys are kept in this iPhone's Keychain and, with iCloud Sync on, sync encrypted to your other iPhones."
                     ))
-                        .font(.system(size: 13))
-                        .foregroundStyle(T4.tertiary)
+                        .scaledFont(14)
+                        .foregroundStyle(T4.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -266,47 +256,60 @@ struct ImportCard: View {
                 model.showsScanner = true
             } label: {
                 Label(L("扫码同步", "Scan to Sync"), systemImage: "qrcode.viewfinder")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(T4.background)
-                    .frame(maxWidth: .infinity, minHeight: 38)
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.glassProminent)
-            .tint(T4.ink)
+            .tint(T4.accentFill)
         }
         .t4Card(padding: 18)
     }
 }
 
 /// The grey totals card from the Mac Home side column, as glass over the
-/// dotted canvas.
+/// dotted canvas. Today and all time lead; what they are made of follows.
 struct StatsCard: View {
     @EnvironmentObject private var history: HistoryStore
-
-    /// Typing at 40 characters a minute against speaking at about 200, the
-    /// same assumption the Mac Home uses for saved time.
-    private var savedMinutes: Int {
-        Int((Double(history.totalCharacterCount) * (1.0 / 40 - 1.0 / 200)).rounded())
-    }
+    @ObservedObject private var typing = TypingHistoryStore.shared
+    /// Goes up at midnight and when the time zone changes, for "Today".
+    @State private var dayChanges = 0
 
     var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 16) {
-            GridRow {
-                stat("sun.max", chars(history.todayCharacterCount), L("今天", "Today"))
-                stat("mic", chars(history.totalCharacterCount), L("累计", "All time"))
+        let stats = HomeStats(dictations: history.entries, typing: typing.days)
+        let today = StatCell(symbol: "sun.max", value: chars(stats.today), label: L("今天", "Today"), lead: lead(stats.today))
+        let allTime = StatCell(symbol: "sum", value: chars(stats.total), label: L("累计", "All time"), spoken: HomeStats.spokenRetention, lead: lead(stats.total))
+        let dictated = StatCell(symbol: "mic", value: chars(stats.dictated.characters), label: L("听写", "Dictated"), note: times(stats.dictated.times))
+        let typed = StatCell(symbol: "keyboard", value: chars(stats.typed.characters), label: L("打字", "Typed"), note: times(stats.typed.times))
+        let saved = StatCell(symbol: "hourglass", value: savedText(stats.savedMinutes), label: L("听写约节省", "Time saved by dictating"))
+        VStack(alignment: .leading, spacing: 16) {
+            // One column where large numbers or text don't fit in two.
+            ViewThatFits(in: .horizontal) {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 16) {
+                    GridRow { today; allTime }
+                    Divider().overlay(T4.border)
+                    GridRow { dictated; typed }
+                    GridRow { saved.gridCellColumns(2) }
+                }
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach([today, allTime], id: \.symbol) { $0.wrapping() }
+                    Divider().overlay(T4.border)
+                    ForEach([dictated, typed, saved], id: \.symbol) { $0.wrapping() }
+                }
             }
-            GridRow {
-                let count = history.entries.filter { $0.delivered != .failed }.count.formatted()
-                stat("text.bubble", L("\(count) 次", count), L("说过", "Dictations"))
-                stat("hourglass", savedText, L("约节省", "Time saved"))
-            }
+            Text(HomeStats.retention)
+                .scaledFont(12)
+                .foregroundStyle(T4.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .id(dayChanges)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in dayChanges += 1 }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassEffect(.regular.tint(T4.cardAlt.opacity(0.35)), in: RoundedRectangle(cornerRadius: T4.cornerCard, style: .continuous))
     }
 
-    private var savedText: String {
-        let minutes = savedMinutes
+    private func savedText(_ minutes: Int) -> String {
         if minutes < 60 { return L("\(minutes) 分钟", "\(minutes) min") }
         let hours = minutes / 60, rest = minutes % 60
         if rest == 0 { return L("\(hours) 小时", "\(hours) hr") }
@@ -317,40 +320,95 @@ struct StatsCard: View {
         L("\(count.formatted()) 字", "\(count.formatted()) chars")
     }
 
-    private func stat(_ symbol: String, _ value: String, _ label: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(T4.ink)
-                .frame(width: 22)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(value)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(T4.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+    private func lead(_ count: Int) -> StatCell.Lead {
+        .init(number: count.formatted(), unit: L("字", "chars"))
+    }
+
+    private func times(_ count: Int) -> String {
+        L("\(count.formatted()) 次", count == 1 ? "1 time" : "\(count.formatted()) times")
+    }
+}
+
+private struct StatCell: View {
+    /// The value in two sizes, for the totals on top.
+    struct Lead {
+        let number: String
+        let unit: String
+    }
+
+    let symbol: String
+    let value: String
+    let label: String
+    /// Goes behind the label, and is read with the value.
+    var note: String?
+    /// Only read.
+    var spoken: String?
+    var lead: Lead?
+    private var wraps = false
+
+    init(symbol: String, value: String, label: String, note: String? = nil, spoken: String? = nil, lead: Lead? = nil) {
+        self.symbol = symbol
+        self.value = value
+        self.label = label
+        self.note = note
+        self.spoken = spoken
+        self.lead = lead
+    }
+
+    /// Otherwise it keeps to one line each and never gets narrower than that.
+    func wrapping() -> StatCell {
+        var cell = self
+        cell.wraps = true
+        return cell
+    }
+
+    var body: some View {
+        content
+            .lineLimit(wraps ? nil : 1)
+            .fixedSize(horizontal: !wraps, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityValue([value, note, spoken].compactMap { $0 }.joined(separator: L("，", ", ")))
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let lead {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(label)
-                    .font(.system(size: 11))
-                    .foregroundStyle(T4.tertiary)
+                    .scaledFont(13, weight: .medium)
+                    .foregroundStyle(T4.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(lead.number)
+                        .scaledFont(28, weight: .bold)
+                        .monospacedDigit()
+                        .foregroundStyle(T4.ink)
+                    Text(lead.unit)
+                        .scaledFont(13)
+                        .foregroundStyle(T4.secondary)
+                }
+            }
+        } else {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .scaledFont(14, weight: .medium)
+                    .foregroundStyle(T4.secondary)
+                    .frame(minWidth: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(value)
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(T4.ink)
+                    Text([label, note].compactMap { $0 }.joined(separator: " · "))
+                        .scaledFont(12)
+                        .foregroundStyle(T4.tertiary)
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 extension DictationMode {
-    /// Same symbols as the Mac mode list.
-    var symbol: String {
-        switch kind {
-        case .intelliSense: return "sparkles"
-        case .quick: return "bolt"
-        case .formalWriting: return "wand.and.stars"
-        case .translation: return "character.book.closed"
-        case .agentMode: return "paperplane"
-        case .custom: return "slider.horizontal.3"
-        }
-    }
-
     /// One-line description, worded like the Mac built-in modes. Custom
     /// modes show the start of their prompt.
     var summary: String {
@@ -371,26 +429,36 @@ extension DictationMode {
     }
 }
 
-/// One dictation. Tap to expand and see the original words.
+/// One dictation or typed text. Tap to expand and see the original words.
 struct HistoryRow: View {
-    let entry: HistoryEntry
+    let item: HistoryItem
     @EnvironmentObject private var history: HistoryStore
     @State private var copied = false
     @State private var expanded = false
     @State private var confirmDelete = false
     @State private var deleteFailed = false
+    @State private var isFixing = false
+
+    private var dictation: HistoryEntry? {
+        if case .dictated(let entry) = item { entry } else { nil }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 8) {
-                Text(entry.finalText)
-                    .font(.system(size: 15))
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top, spacing: 0) {
+                Text(item.text)
+                    .scaledFont(16)
                     .foregroundStyle(T4.ink)
                     .lineLimit(expanded ? nil : 2)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityActions {
+                        if item.original != item.text {
+                            Button(expanded ? L("收起原文", "Hide original") : L("显示原文", "Show original")) { expanded.toggle() }
+                        }
+                    }
                 Button {
-                    UIPasteboard.general.string = entry.finalText
+                    UIPasteboard.general.string = item.text
                     withAnimation(.easeInOut(duration: 0.15)) { copied = true }
                     Task {
                         try? await Task.sleep(for: .seconds(1.5))
@@ -403,19 +471,36 @@ struct HistoryRow: View {
                         .frame(width: 32, height: 32)
                         .glassEffect(.regular.interactive(), in: Circle())
                         .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 44, height: 44, alignment: .topTrailing)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L("复制", "Copy"))
             }
 
             HStack(spacing: 6) {
-                Text(entry.mode.title)
+                Text(dictation?.mode.title ?? L("打字", "Typed"))
                 Text("·")
-                Text(entry.date, style: .time)
-                if entry.delivered == .copied {
+                Text(item.date, style: .time)
+                if dictation?.delivered == .copied {
                     Text(L("· 已复制到剪贴板", "· Copied to clipboard"))
+                } else if dictation?.delivered == .failed {
+                    Text(L("· 尚未插入", "· Not inserted"))
+                }
+                if item.text != item.unfixed {
+                    Text(L("· 已改正", "· Fixed"))
                 }
                 Spacer(minLength: 0)
+                Button {
+                    isFixing = true
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("改正", "Fix"))
                 Button {
                     confirmDelete = true
                 } label: {
@@ -425,22 +510,22 @@ struct HistoryRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(L("删除记录", "Delete dictation"))
+                .accessibilityLabel(item.isTyped ? L("删除打字记录", "Delete typed text") : L("删除记录", "Delete dictation"))
             }
-            .font(.system(size: 11))
+            .scaledFont(12)
             .foregroundStyle(T4.tertiary)
 
-            if expanded, entry.rawText != entry.finalText {
+            if expanded, item.original != item.text {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(L("原话", "Original")).font(.system(size: 11, weight: .semibold)).foregroundStyle(T4.tertiary)
-                    Text(entry.rawText).font(.system(size: 13)).foregroundStyle(T4.secondary)
+                    Text(item.isTyped ? L("原文", "Original") : L("原话", "Original")).scaledFont(12, weight: .semibold).foregroundStyle(T4.tertiary)
+                    Text(item.original).scaledFont(14).foregroundStyle(T4.secondary)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(T4.control, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            if let note = entry.note {
-                Text(note).font(.system(size: 12)).foregroundStyle(T4.amber)
+            if let note = dictation?.note {
+                Text(note).scaledFont(12).foregroundStyle(T4.amber)
             }
         }
         .padding(.vertical, 12)
@@ -448,20 +533,26 @@ struct HistoryRow: View {
         .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("history-row")
-        .alert(L("删除这条听写记录？", "Delete this dictation?"), isPresented: $confirmDelete) {
-            Button(L("取消", "Cancel"), role: .cancel) {}
-            Button(L("删除", "Delete"), role: .destructive) {
-                do {
-                    try history.delete(id: entry.id)
-                } catch {
-                    deleteFailed = true
-                }
-            }
+        .sheet(isPresented: $isFixing) {
+            NavigationStack { HistoryFixView(item: item) }
         }
-        .alert(L("未能删除记录", "Couldn't Delete Dictation"), isPresented: $deleteFailed) {
+        .alert(item.isTyped ? L("删除这条打字记录？", "Delete this typed text?") : L("删除这条听写记录？", "Delete this dictation?"), isPresented: $confirmDelete) {
+            Button(L("取消", "Cancel"), role: .cancel) {}
+            Button(L("删除", "Delete"), role: .destructive, action: delete)
+        }
+        .alert(item.isTyped ? L("未能删除记录", "Couldn't Delete Typed Text") : L("未能删除记录", "Couldn't Delete Dictation"), isPresented: $deleteFailed) {
             Button(L("好", "OK"), role: .cancel) {}
         } message: {
             Text(L("请重试。", "Please try again."))
+        }
+    }
+
+    private func delete() {
+        switch item {
+        case .dictated(let entry):
+            do { try history.delete(id: entry.id) } catch { deleteFailed = true }
+        case .typed(let entry):
+            deleteFailed = !TypingHistoryStore.shared.delete(entry)
         }
     }
 }
@@ -504,17 +595,17 @@ struct SessionStartedView: View {
             Text(topStatusBar
                 ? L("点左上角\n回到刚才的 App", "Tap the top-left corner\nto go back")
                 : L("点状态栏里的「◀」\n回到刚才的 App", "Tap ◀ in the status bar\nto go back"))
-                .font(.system(size: 34, weight: .heavy))
+                .scaledFont(34, weight: .heavy)
                 .foregroundStyle(T4.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text(L("回去后按住键盘上的麦克风说话。", "Then hold the mic on the keyboard to talk."))
-                .font(.system(size: 17))
+            Text(L("回去后轻点键盘上的麦克风听写，长按说命令。", "Then tap the mic on the keyboard to dictate, or hold it for a command."))
+                .scaledFont(17)
                 .foregroundStyle(T4.secondary)
                 .padding(.top, 12)
             HStack(spacing: 8) {
                 LiquidGlassOrb(meter: session.meter, size: 18)
                 Text(L("语音会话已开启", "Voice session on"))
-                    .font(.system(size: 13, weight: .medium))
+                    .scaledFont(13, weight: .medium)
             }
             .foregroundStyle(T4.success)
             .padding(.horizontal, 12)
@@ -522,19 +613,23 @@ struct SessionStartedView: View {
             .background(Capsule().fill(T4.success.opacity(0.14)))
             .padding(.top, 22)
             Spacer()
-            VStack(spacing: 16) {
+            VStack(spacing: 6) {
                 Text(L("或者沿底部横条向右滑", "Or swipe right along the bar at the bottom"))
-                    .font(.system(size: 14))
+                    .scaledFont(14)
                     .foregroundStyle(T4.secondary)
                 HStack(spacing: 20) {
-                    Button(L("留在 Type4Me", "Stay in Type4Me")) { model.showsSessionStarted = false }
-                    Button(L("关闭会话", "End Session")) {
+                    Button { model.showsSessionStarted = false } label: {
+                        Text(L("留在 \(Brand.name)", "Stay in \(Brand.name)")).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    Button {
                         session.endSession(reason: L("手动结束", "ended manually"))
                         model.showsSessionStarted = false
+                    } label: {
+                        Text(L("关闭会话", "End Session")).frame(minHeight: 44).contentShape(Rectangle())
                     }
                 }
-                .font(.system(size: 14))
-                .foregroundStyle(T4.tertiary)
+                .scaledFont(15, weight: .medium)
+                .foregroundStyle(T4.secondary)
                 .buttonStyle(.plain)
             }
             .frame(maxWidth: .infinity)
@@ -629,13 +724,14 @@ struct UpdateCard: View {
                     .foregroundStyle(T4.ink)
                     .frame(width: 44, height: 44)
                     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L("新版本 \(update.version) 可以更新", "Version \(update.version) Is Available"))
-                        .font(.system(size: 17, weight: .bold))
+                        .scaledFont(17, weight: .bold)
                         .foregroundStyle(T4.ink)
                     if let notes = update.notes {
                         Text(notes)
-                            .font(.system(size: 13))
+                            .scaledFont(13)
                             .foregroundStyle(T4.tertiary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -647,18 +743,20 @@ struct UpdateCard: View {
                         .foregroundStyle(T4.secondary)
                         .frame(width: 28, height: 28)
                         .glassEffect(.regular.interactive(), in: Circle())
+                        .frame(width: 44, height: 44, alignment: .topTrailing)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L("关闭", "Close"))
             }
             Link(destination: update.url) {
                 Label(L("去更新", "Update"), systemImage: "arrow.up.forward.app")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(T4.background)
-                    .frame(maxWidth: .infinity, minHeight: 38)
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.glassProminent)
-            .tint(T4.ink)
+            .tint(T4.accentFill)
         }
         .t4Card(padding: 18)
     }

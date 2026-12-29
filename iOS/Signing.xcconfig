@@ -9,7 +9,8 @@
 // DEVELOPMENT_TEAM is the Team ID shown under Xcode › Settings › Accounts.
 // The bundle ID prefix must be unique to you: Apple only lets one team
 // register each bundle ID and App Group. The app, keyboard and App Group
-// become <prefix>.ios, <prefix>.ios.keyboard and group.<prefix>.ios.
+// become <prefix>.ios, <prefix>.ios.keyboard and group.<prefix>.ios, and the
+// iCloud container for syncing iCloud.<prefix>.ios.
 //
 // To keep a development copy next to the TestFlight one, also give it its
 // own name and URL scheme, so the two are told apart on the home screen and

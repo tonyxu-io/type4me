@@ -6,12 +6,25 @@ import Foundation
 // without the correction core.
 
 struct CorrectionRequest: Codable, Equatable, Sendable {
-    /// Empty when reading context is off or the field looks sensitive.
+    /// Empty when reading context is off or not explained yet.
     var before = ""
     var selected: String
     var after = ""
     /// Spellings the user already rejected, oldest first.
     var attempts: [String] = []
+}
+
+extension CorrectionRequest {
+    /// With no more of `before` and `after` than may be sent now.
+    init(selected: String, textBefore: String, textAfter: String, attempts: [String] = []) {
+        let sends = SharedSettings.sendsTextAroundCursor
+        self.init(
+            before: sends ? String(textBefore.suffix(FieldContext.beforeLimit)) : "",
+            selected: selected,
+            after: sends ? String(textAfter.prefix(FieldContext.afterLimit)) : "",
+            attempts: attempts
+        )
+    }
 }
 
 struct CorrectionOutcome: Codable, Equatable, Sendable {

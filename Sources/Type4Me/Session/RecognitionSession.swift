@@ -3642,6 +3642,14 @@ actor RecognitionSession {
         output: String,
         input: String
     ) -> (text: String, rejected: Bool) {
+        // Voice Polish with a default prompt only rewords. The user's own
+        // prompts can ask for new content.
+        if currentMode.id == ProcessingMode.formalWritingId,
+           ProcessingMode.uneditedFormalWritingPrompts.contains(currentMode.prompt),
+           let violation = TranscriptGrounding.violation(input: input, output: output) {
+            DebugFileLogger.log("voice polish guard rejected reason=\(violation.reason)")
+            return (input, true)
+        }
         guard currentMode.id == ProcessingMode.intelliSenseId else {
             return (output, false)
         }

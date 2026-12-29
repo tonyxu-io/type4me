@@ -860,9 +860,8 @@ struct ASRProviderDetailView: View, SettingsCardHelpers {
                         set: onToggle
                     ))
                     .labelsHidden()
-                    .toggleStyle(.switch)
+                    .toggleStyle(.tfSwitch)
                     .controlSize(.small)
-                    .tint(TF.settingsInk)
                 }
             }
 

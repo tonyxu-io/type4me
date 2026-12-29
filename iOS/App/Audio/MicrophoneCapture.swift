@@ -18,6 +18,13 @@ final class MicrophoneCapture {
     private var isForwarding = false
     private var onChunk: ((Data) -> Void)?
     private var onLevel: ((Float) -> Void)?
+    private var level: Float = 0
+
+    /// How much longer to listen when the user is still speaking: about one
+    /// input buffer.
+    static let tail = Duration.milliseconds(120)
+    /// About -35 dBFS, as in `SpeechRun`.
+    var isSpeaking: Bool { queue.sync { isForwarding && level > SpeechRun.speechLevel } }
 
     enum Path: String {
         /// The engine that already plays silence in the background.
@@ -54,6 +61,7 @@ final class MicrophoneCapture {
         guard activePath == nil else { return }
         var notes: [String] = []
         lastStartErrors = []
+        keeper.microphoneWillOpen()
         do {
             let format = try keeper.startInput { [weak self] buffer in self?.handle(buffer) }
             converter = AVAudioConverter(from: format, to: targetFormat)
@@ -74,6 +82,7 @@ final class MicrophoneCapture {
             lastStartErrors.append(error)
             notes.append(L("\(Path.separate.title)失败 \(Self.describe(error))", "\(Path.separate.title) failed: \(Self.describe(error))"))
             lastStartNotes = notes.joined(separator: "；")
+            keeper.microphoneWillClose()
             throw NSError(domain: "Type4Me", code: 2, userInfo: [NSLocalizedDescriptionKey: lastStartNotes])
         }
     }
@@ -100,6 +109,7 @@ final class MicrophoneCapture {
     }
 
     func stopEngine() {
+        if activePath != nil { keeper.microphoneWillClose() }
         switch activePath {
         case .shared?:
             keeper.stopInput()
@@ -134,6 +144,7 @@ final class MicrophoneCapture {
         #endif
         queue.sync {
             pending.removeAll()
+            self.level = 0
             self.onChunk = onChunk
             self.onLevel = onLevel
             isForwarding = true
@@ -189,6 +200,7 @@ final class MicrophoneCapture {
         queue.async { [weak self] in
             guard let self, self.isForwarding else { return }
             self.pending.append(data)
+            self.level = level
             self.onLevel?(level)
             while self.pending.count >= Self.chunkBytes {
                 let chunk = self.pending.prefix(Self.chunkBytes)
